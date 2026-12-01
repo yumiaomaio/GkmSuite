@@ -1,0 +1,30 @@
+# Build outputs
+build/
+dist/
+Release/
+Debug/
+out/
+x64/
+**/build/
+**/dist/
+**/Release/
+**/Debug/
+*.pdb
+*.exe
+*.log
+*.zip
+*.dll
+
+# IDE & local tooling
+.vs/
+.vscode/
+.idea/
+.clangd
+CMakeSettings.json
+*.suo
+*.user
+*.userOS
+__pycache__/
+
+# Optional runtime DLLs (placed locally or packaged in releases)
+**/deps/libultrahdr/*.dll
