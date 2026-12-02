@@ -7,8 +7,8 @@
 1. **`GkmSuite-<version>.zip`**（标准版，不含 FFmpeg）
    ```text
    winmm.dll
-   USER_GUIDE.md
    _GkmSuite/
+   ├── USER_GUIDE.md
    ├── version.dll.bak          # 备选代理 DLL（若 winmm.dll 冲突可移至游戏根目录改回 version.dll）
    └── libultrahdr/
        └── uhdr.dll             # Ultra HDR JPEG 编码库
@@ -17,8 +17,8 @@
 2. **`GkmSuite-<version>-ffmpeg.zip`**（完整版，附带 Live 录制所需的 FFmpeg 9 运行时）
    ```text
    winmm.dll
-   USER_GUIDE.md
    _GkmSuite/
+   ├── USER_GUIDE.md
    ├── version.dll.bak
    ├── libultrahdr/
    │   └── uhdr.dll

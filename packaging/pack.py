@@ -7,7 +7,7 @@ staging directories):
 
 1. `GkmSuite-<version>.zip` (standard package, without FFmpeg)
    - `winmm.dll`
-   - `USER_GUIDE.md`
+   - `_GkmSuite/USER_GUIDE.md`
    - `_GkmSuite/version.dll.bak`
    - `_GkmSuite/libultrahdr/uhdr.dll`
 
@@ -89,15 +89,17 @@ def find_ffmpeg_dir(repo_root: Path, explicit: Path | None) -> Path:
         return resolved
 
     candidates = (
-        repo_root.parent / "other" / "ffmpeg-9.0.2" / "bin",
-        repo_root.parent / "ffmpeg-9.0.2" / "bin",
+        repo_root.parent / "other" / "ffmpeg-9.1-runtime",
+        repo_root.parent / "other" / "ffmpeg-9.1-full_build-shared" / "bin",
+        repo_root.parent / "ffmpeg-9.1-runtime",
+        repo_root.parent / "ffmpeg-9.1-full_build-shared" / "bin",
         repo_root.parent / "other",
     )
     for path in candidates:
         if has_all_ffmpeg_dlls(path):
             return path.resolve()
     raise FileNotFoundError(
-        "FFmpeg 9 runtime DLLs not found in default locations; pass --ffmpeg-dir <path>"
+        "FFmpeg 9.1 runtime DLLs not found in default locations; pass --ffmpeg-dir <path>"
     )
 
 
@@ -140,7 +142,7 @@ def populate_base_stage(
     shutil.copy2(version_dll, data_dir / alt_name)
     shutil.copy2(uhdr_dll, uhdr_dir / "uhdr.dll")
     if guide_file is not None:
-        shutil.copy2(guide_file, stage_dir / guide_file.name)
+        shutil.copy2(guide_file, data_dir / guide_file.name)
 
 
 def write_zip_from_dir(source_dir: Path, zip_path: Path) -> None:
