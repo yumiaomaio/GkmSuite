@@ -10,6 +10,7 @@
    _GkmSuite/
    ├── USER_GUIDE.md
    ├── guide.html               # 交互式 3D 使用与操控指南（来自 GuideWeb/dist-guide/guide.html）
+   ├── ▓▒░COVENANT░▒▓.md
    ├── version.dll.bak          # 备选代理 DLL（若 winmm.dll 冲突可移至游戏根目录改回 version.dll）
    └── libultrahdr/
        └── uhdr.dll             # Ultra HDR JPEG 编码库
@@ -21,6 +22,7 @@
    _GkmSuite/
    ├── USER_GUIDE.md
    ├── guide.html
+   ├── ▓▒░COVENANT░▒▓.md
    ├── version.dll.bak
    ├── libultrahdr/
    │   └── uhdr.dll

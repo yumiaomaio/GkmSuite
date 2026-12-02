@@ -10,6 +10,7 @@ staging directories):
    - `winmm.dll`
    - `_GkmSuite/USER_GUIDE.md`
    - `_GkmSuite/guide.html`
+   - `_GkmSuite/▓▒░COVENANT░▒▓.md`
    - `_GkmSuite/version.dll.bak`
    - `_GkmSuite/libultrahdr/uhdr.dll`
 
@@ -173,6 +174,7 @@ def populate_base_stage(
     alt_name: str,
     guide_file: Path | None,
     guide_html: Path | None,
+    covenant_file: Path | None,
 ) -> None:
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
@@ -187,6 +189,8 @@ def populate_base_stage(
         shutil.copy2(guide_file, data_dir / guide_file.name)
     if guide_html is not None:
         shutil.copy2(guide_html, data_dir / "guide.html")
+    if covenant_file is not None:
+        shutil.copy2(covenant_file, data_dir / covenant_file.name)
 
 
 def write_zip_from_dir(source_dir: Path, zip_path: Path) -> None:
@@ -235,6 +239,9 @@ def main() -> int:
     if guide_file is not None and not guide_file.is_file():
         raise FileNotFoundError(f"USER_GUIDE.md not found: {guide_file}")
     guide_html = None if args.no_guide else resolve_guide_html(repo_root, args.guide_html, skip_build=args.skip_build)
+    covenant_file = repo_root / "▓▒░COVENANT░▒▓.md"
+    if not covenant_file.is_file():
+        raise FileNotFoundError(f"Covenant file not found: {covenant_file}")
 
     if not args.skip_build:
         build_binaries(core_dir, args.build_dir.resolve(), args.version)
@@ -251,7 +258,7 @@ def main() -> int:
     lite_stage = out_dir / lite_name
     lite_zip = out_dir / f"{lite_name}.zip"
 
-    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html)
+    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html, covenant_file)
     write_zip_from_dir(lite_stage, lite_zip)
     print(f"[ok] {lite_zip} ({lite_zip.stat().st_size / (1024 * 1024):.2f} MB)")
 
