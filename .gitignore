@@ -28,3 +28,6 @@ __pycache__/
 
 # Optional runtime DLLs (placed locally or packaged in releases)
 **/deps/libultrahdr/*.dll
+
+# Nested standalone repos
+GuideWeb/
