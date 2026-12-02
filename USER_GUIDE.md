@@ -1,22 +1,24 @@
 # GkmSuite 用户使用指南
 
-**GkmSuite** 是《学園アイドルマスター》（学マス / Gakumas）PC 端的横屏与画质增强插件，通过代理 DLL 注入游戏进程，提供横屏/超宽屏适配、帧率与渲染画质调节、Live 播放控制与全景合成、3D 自由摄影飞控、HDR 原片抓拍及 Live 音频提取等功能。
+**GkmSuite** 是《学園アイドルマスター》（学マス / Gakumas）PC 端的横屏与画质增强插件，通过代理 DLL 注入游戏进程，提供横屏/超宽屏适配、帧率与渲染画质调节、Live 播放控制与全景合成、3D 自由摄影飞控及 HDR 原片抓拍等功能。
 
 > [!NOTE]
-> 本文档面向普通玩家介绍安装、日常操作、配置含义与常见问题排查。
+> 本文档面向普通玩家介绍安装、日常操作、配置含义与常见问题排查。解压后也可直接用浏览器打开 `_GkmSuite/guide.html` 查看交互式 3D 使用与快捷键指南。
 
 ---
 
 ## 1. 安装与首次启动
 
 ### 1.1 安装步骤
-1. 将 **`winmm.dll`**（或备选的 `version.dll`）复制到游戏根目录（即 `gakumas.exe` 所在文件夹）。
-2. **可选（Ultra HDR JPEG 支持）**：如需导出 `Ultra HDR JPEG` 格式照片，请将 `uhdr.dll` 放在 `winmm.dll` 同级目录，或放在 `_GkmSuite/libultrahdr/uhdr.dll`。
-   - 若未放置 `uhdr.dll`，默认拍照格式会自动回退导出为 **HDR PQ PNG**，不影响正常使用。
+1. 将发布压缩包内容**整个解压到游戏根目录**（即 `gakumas.exe` 所在文件夹），确保根目录下存在 `winmm.dll` 与 `_GkmSuite/` 文件夹。
+2. **备选代理 DLL（遇到冲突时）**：若 `winmm.dll` 与其他工具冲突或无法正常加载，可删除游戏根目录的 `winmm.dll`，并将 `_GkmSuite/version.dll.bak` 移动到游戏根目录后重命名为 `version.dll`。
+3. **内置组件与指南**：
+   - `_GkmSuite/libultrahdr/uhdr.dll` 已随压缩包内置，用于导出 `Ultra HDR JPEG` 格式照片；若缺失该文件，仅选 `Ultra HDR JPEG` 时会自动回退保存为 **HDR PQ PNG**，不影响正常使用。
+   - `_GkmSuite/guide.html` 为交互式 3D 使用指南（双击用浏览器打开即可），`_GkmSuite/USER_GUIDE.md` 为本说明文档的本地副本。
 
 ### 1.2 启动须知
-- **免启动器直登**：默认开启移动端平台伪装（默认 `Android`），可直接运行 `gakumas.exe` 进入游戏，无需每次从 DMM Game Player 启动；以其他平台（`Android` / `iOS`）登录时，DMM 商店与内购功能会被关闭。
-  - 若需使用原版 DMM 登录、商店或内购流程，可在配置中心将「平台身份伪装」改为 `禁用 (Windows / DMM)` 并重启游戏。
+- **平台身份与免启动器直登**：默认保持 `禁用 (Windows / DMM)`，按原版 DMM 方式正常启动与使用商店、内购。如需脱离 DMM Game Player 直接运行 `gakumas.exe` 进入游戏，可在配置中心（`Ctrl + F12`）将「平台身份伪装」改为 `Android` 或 `iOS` 并重启。
+  - **注意**：以 `Android` / `iOS` 登录时，DMM 商店与内购功能会被关闭，且不同平台的有偿石相互独立；切回 `禁用 (Windows / DMM)` 并重启即可恢复原版 DMM 流程。
 - **渲染后端**：请保持游戏默认 **Direct3D 11** 启动。仅在手动加 `-force-d3d12` 启动且出现观众黑屏时，才需要尝试实验性 D3D12 兼容选项（D3D12 下 HDR 拍照不可用）。
 - **首次全屏时机**：启动游戏后需先经过标题页进入**大厅**，再按 **`F12`** 切换无边框全屏横屏；未进大厅前会弹窗提示拦截。
 
@@ -39,7 +41,6 @@
 | **`F7`** | Live 演出 | 打开 / 关闭 Live 播放控制条（含进度、汗水效果、拍照比例调整） |
 | **`Enter`** | Live 回放 | 暂停 / 播放 |
 | **`<` / `>`** | Live 回放 | 进度快退 / 快进 |
-| **`Ctrl + Alt + A`** | Live 演出 | 导出当前已加载的 Live 原装音轨（`.fsb`）至 `_GkmSuite/` |
 
 ### 2.3 全景 Live 与 3D 自由摄影
 | 快捷键 | 适用场景 | 功能说明 |
@@ -66,8 +67,8 @@
 ### 3.1 基础与窗口
 - **全局启用 Hook (`enabled`)**：总开关。关闭并重启后不再挂载任何游戏修改，仅保留 `Ctrl + F12` 面板方便随时重新开启。
 - **平台身份伪装 (`platform_spoof`)**：
-  - 默认 `Android`，可选 `iOS` 或 `禁用 (Windows / DMM)`。
-  - **注意 DMM 商店/内购关闭与有偿石隔离**：使用其他平台（`Android` / `iOS`）登录时，DMM 的商店和内购会被关闭，且不同移动端平台的有偿石相互独立；若需恢复 DMM 商店与内购，请切换为 `禁用 (Windows / DMM)` 并重启游戏，此时整套免 DMM 启动器绕过（含启动参数校验、商店屏蔽与异常退回标题拦截）也会同步关闭，回归原版 DMM 运行方式。
+  - 默认 `禁用 (Windows / DMM)`，可选 `iOS` 或 `Android`。
+  - 保持默认时完全沿用原版 DMM 启动、商店与内购流程；切换为 `Android` 或 `iOS` 并重启后可启用免 DMM 启动器直登（支持直接运行 `gakumas.exe`），但同时会关闭 DMM 商店与内购，且不同移动端平台的有偿石相互独立。切回 `禁用 (Windows / DMM)` 并重启即可恢复原版 DMM 运行方式。
 - **悬浮面板主题色 (`ui_accent_theme`)**：切换 LiveBar、相机飞控、底部栏面板与 Toast 通知的高亮配色（霓虹青 / 活力橙），不影响配置中心本身。
 - **F12 过渡动画 (`loading_anim_enabled` / `loading_anim_duration`)**：切全屏/还原时用加载遮罩遮挡窗口大小重排闪烁，默认开启、停留 `2.0` 秒后淡出。
 
@@ -105,16 +106,16 @@
 - **OutGame 底部栏微调 (`F6`)**：
   - 仅在横屏状态下生效，拖动滑块可实时预览，需点击面板内**保存**按钮才会写入 `footer_config.json`。
 
-### 3.5 HDR 原片拍照与 Live 音频提取
+### 3.5 HDR 原片拍照
 - **HDR 拍照（`F11` / `hdr_photo_on_shutter`）**：
   - 开启快门同步后，在 Live 拍照或 3D 摄影按下快门时会自动保存一份原片到 `_GkmSuite/hdr_photos/`；也可在任意 3D 场景按 **`F11`** 手动抓拍（`F11` 不受快门开关限制）。
   - 导出的是**游戏后处理调色（Tonemap）之前的线性 HDR 原片，且不含游戏 UI 与水印**，因此直接看图时的亮度、色调与游戏内普通截图并不相同。
   - **格式选择 (`hdr_photo_format`)**：
-    - **`Ultra HDR JPEG`**（默认）：内嵌 SDR 底图与增益图（Gain Map）。由于编码机制限制，其 HDR 表现不如 PQ PNG / Linear EXR 完美，呈现效果也与另外两种格式不同；但胜在**适合在社交媒体直接分享，且对普通非 HDR 显示器与看图软件兼容性最好**。若缺少 `uhdr.dll`，该选项会自动回退保存为 `HDR PQ PNG`。
-    - **`HDR PQ PNG`**：标准 10-bit PQ 编码 HDR 图片，适合在开启 HDR 的显示器/播放器上查看完整高光动态范围。
-    - **`Linear EXR`**：未压缩线性半浮点原片，适合导入 Lightroom / Photoshop / DaVinci 等工具做专业后期调色。
-- **Live 音频导出 (`Ctrl + Alt + A`)**：
-  - 进入 Live 加载完曲目音轨后，按 `Ctrl + Alt + A` 可将原装 `.fsb` 音频容器导出至 `_GkmSuite/`（已导出的同场音轨不会重复写入）。
+    - **`仅 Ultra HDR JPEG`**（默认）：内嵌 SDR 底图与增益图（Gain Map）。由于编码机制限制，其 HDR 表现不如 PQ PNG / Linear EXR 完美，呈现效果也与另外两种格式不同；但胜在**适合在社交媒体直接分享，且对普通非 HDR 显示器与看图软件兼容性最好**。若缺少 `uhdr.dll`，该选项会自动回退保存为 `HDR PQ PNG`。
+    - **`仅 HDR PQ PNG`**：标准 10-bit PQ 编码 HDR 图片，适合在开启 HDR 的显示器/播放器上查看完整高光动态范围。
+    - **`仅 Linear EXR`**：未压缩线性半浮点原片，适合导入 Lightroom / Photoshop / DaVinci 等工具做专业后期调色。
+    - **`PNG + EXR 两者`**：同时导出 `HDR PQ PNG` 与 `Linear EXR`。
+    - **`PNG + EXR + Ultra HDR`**：同时导出全部三种格式，方便同时兼顾社交分享、直接预览与专业后期。
 
 ### 3.6 实验性选项与调试工具
 - **贴图流送显存预算 (`texture_memory_budget_mb`)**：解除原版 1024 MB 贴图流送预算上限；实际画面/流畅度改善通常不明显，按需调整即可。
@@ -130,6 +131,9 @@
 
 | 文件 / 目录 | 说明 |
 |---|---|
+| `guide.html` / `USER_GUIDE.md` | 随包附带的交互式 3D 使用指南（浏览器打开）与本文档副本 |
+| `version.dll.bak` | 备选代理 DLL（若 `winmm.dll` 冲突，可移至游戏根目录改名为 `version.dll`） |
+| `libultrahdr/uhdr.dll` | `Ultra HDR JPEG` 编码运行时库 |
 | `config.json` | 主配置文件（含未在 UI 中展示的 `check_update_on_startup`，默认 `true`，可手动改为 `false` 关闭启动检查更新） |
 | `camera_config.json` | `F8` 自由相机四轴速度配置（3D 摄影与 Live Drone 共用） |
 | `footer_config.json` | `F6` OutGame 底部栏横屏布局配置 |
@@ -152,6 +156,8 @@
    - 检查 `vsync_mode` 是否仍为跟随游戏或隔次垂直消隐，建议改为 `关闭` 或 `每次垂直消隐`，同时确认游戏内与显卡控制面板没有额外锁帧。
 4. **打开 `hdr_photos/` 里的图片觉得发灰、偏暗或和游戏截图不一样？**
    - 如果看的是 `Linear EXR` 或 `HDR PQ PNG`，在不支持 HDR 色彩管理的看图软件中会显得发灰或偏暗；`Ultra HDR JPEG` 虽兼容普通设备，但色彩与 `PNG`/`EXR` 也有差异。建议开启系统 HDR 并使用支持对应格式的图片查看器或后期软件打开。
-5. **如何临时停用或彻底卸载？**
+5. **游戏大版本更新后部分功能失效、画面异常或报错？**
+   - 若多次重启游戏后仍无法恢复，通常是因为游戏更新导致底层接口或结构发生变化，请等待插件后续更新适配；期间可按 `Ctrl + F12` 关闭「全局启用 Hook (`enabled`)」并重启，或临时移除游戏目录下的 `winmm.dll`（或 `version.dll`）以恢复原版运行。
+6. **如何临时停用或彻底卸载？**
    - **临时停用**：按 `Ctrl + F12` 关闭「全局启用 Hook」并重启游戏（后续仍可按 `Ctrl + F12` 重新打开）。
-   - **彻底卸载**：删除游戏目录下的 `winmm.dll`（或 `version.dll`）以及 `_GkmSuite/` 文件夹（若有手动放置 `uhdr.dll` 也可一并删除）。
+   - **彻底卸载**：删除游戏目录下的 `winmm.dll`（或 `version.dll`）以及整个 `_GkmSuite/` 文件夹。

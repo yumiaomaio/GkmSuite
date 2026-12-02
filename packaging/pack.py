@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Release packager for GkmSuite.
 
-Builds Release `winmm.dll` and `version.dll` from `GkmCore/` and creates two
+Builds Release `winmm.dll` and `version.dll` from `GkmCore/` plus the
+standalone interactive `guide.html` from `GuideWeb/`, and creates two
 distribution ZIP archives under `packaging/dist/` (plus optional unpacked
 staging directories):
 
 1. `GkmSuite-<version>.zip` (standard package, without FFmpeg)
    - `winmm.dll`
    - `_GkmSuite/USER_GUIDE.md`
+   - `_GkmSuite/guide.html`
    - `_GkmSuite/version.dll.bak`
    - `_GkmSuite/libultrahdr/uhdr.dll`
 
-2. `GkmSuite-<version>-ffmpeg.zip` (full package, with FFmpeg 9 recorder DLLs)
+2. `GkmSuite-<version>-ffmpeg.zip` (full package, with FFmpeg 9.1 recorder DLLs)
    - Everything in the standard package
    - `_GkmSuite/ffmpeg/{avcodec-63,avformat-63,avutil-61,swresample-7,swscale-10}.dll`
 """
@@ -36,11 +38,16 @@ FFMPEG_REQUIRED_DLLS = (
 )
 
 
-def run_cmd(cmd: list[str], *, retry_lnk1104: bool = False) -> None:
+def run_cmd(
+    cmd: list[str],
+    *,
+    cwd: Path | None = None,
+    retry_lnk1104: bool = False,
+) -> None:
     attempts = 3 if retry_lnk1104 else 1
     for attempt in range(1, attempts + 1):
         print(f"+ {' '.join(cmd)}")
-        proc = subprocess.run(cmd, text=True, capture_output=True, errors="replace")
+        proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, errors="replace")
         if proc.stdout:
             print(proc.stdout, end="")
         if proc.stderr:
@@ -103,13 +110,13 @@ def find_ffmpeg_dir(repo_root: Path, explicit: Path | None) -> Path:
     )
 
 
-def build_binaries(core_dir: Path, build_dir: Path, version: str, recorder: bool) -> None:
+def build_binaries(core_dir: Path, build_dir: Path, version: str) -> None:
     configure_cmd = [
         "cmake",
         "-S", str(core_dir),
         "-B", str(build_dir),
         "-DGKMHOOK_ENABLE_DBG=OFF",
-        f"-DGKMHOOK_ENABLE_RECORDER={'ON' if recorder else 'OFF'}",
+        "-DGKMHOOK_ENABLE_RECORDER=ON",
         f"-DGKMHOOK_VERSION={version}",
     ]
     run_cmd(configure_cmd)
@@ -124,6 +131,40 @@ def build_binaries(core_dir: Path, build_dir: Path, version: str, recorder: bool
     )
 
 
+def build_guide_html(guide_web_dir: Path) -> Path:
+    npm_exe = shutil.which("npm")
+    if npm_exe is None:
+        raise RuntimeError("npm not found in PATH; cannot build GuideWeb/dist-guide/guide.html")
+
+    if not (guide_web_dir / "node_modules").is_dir():
+        install_cmd = "ci" if (guide_web_dir / "package-lock.json").is_file() else "install"
+        run_cmd([npm_exe, install_cmd], cwd=guide_web_dir)
+
+    run_cmd([npm_exe, "run", "build:guide"], cwd=guide_web_dir)
+    built_html = guide_web_dir / "dist-guide" / "guide.html"
+    if not built_html.is_file():
+        raise FileNotFoundError(f"Expected built guide.html missing: {built_html}")
+    return built_html.resolve()
+
+
+def resolve_guide_html(repo_root: Path, explicit: Path | None, *, skip_build: bool) -> Path:
+    if explicit is not None:
+        resolved = explicit.resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(f"guide.html not found: {resolved}")
+        return resolved
+
+    guide_web_dir = repo_root / "GuideWeb"
+    built_html = guide_web_dir / "dist-guide" / "guide.html"
+    if not skip_build and (guide_web_dir / "package.json").is_file():
+        return build_guide_html(guide_web_dir)
+    if built_html.is_file():
+        return built_html.resolve()
+    raise FileNotFoundError(
+        "GuideWeb/dist-guide/guide.html not found; run without --skip-build, pass --guide-html <path>, or pass --no-guide"
+    )
+
+
 def populate_base_stage(
     stage_dir: Path,
     winmm_dll: Path,
@@ -131,6 +172,7 @@ def populate_base_stage(
     uhdr_dll: Path,
     alt_name: str,
     guide_file: Path | None,
+    guide_html: Path | None,
 ) -> None:
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
@@ -143,6 +185,8 @@ def populate_base_stage(
     shutil.copy2(uhdr_dll, uhdr_dir / "uhdr.dll")
     if guide_file is not None:
         shutil.copy2(guide_file, data_dir / guide_file.name)
+    if guide_html is not None:
+        shutil.copy2(guide_html, data_dir / "guide.html")
 
 
 def write_zip_from_dir(source_dir: Path, zip_path: Path) -> None:
@@ -172,11 +216,12 @@ def main() -> int:
     parser.add_argument("--build-dir", type=Path, default=default_build_dir, help="CMake build directory")
     parser.add_argument("--out-dir", type=Path, default=default_out_dir, help="Output directory for archives")
     parser.add_argument("--uhdr-dll", type=Path, default=None, help="Path to uhdr.dll")
-    parser.add_argument("--ffmpeg-dir", type=Path, default=None, help="Directory containing FFmpeg 9 DLLs")
+    parser.add_argument("--ffmpeg-dir", type=Path, default=None, help="Directory containing FFmpeg 9.1 DLLs")
+    parser.add_argument("--guide-html", type=Path, default=None, help="Path to prebuilt guide.html (skips GuideWeb build)")
     parser.add_argument("--alt-name", default="version.dll.bak", help="Renamed fallback DLL inside _GkmSuite/")
-    parser.add_argument("--skip-build", action="store_true", help="Reuse existing Release DLLs without building")
+    parser.add_argument("--skip-build", action="store_true", help="Reuse existing Release DLLs and guide.html without building")
     parser.add_argument("--lite-only", action="store_true", help="Only build standard package without FFmpeg")
-    parser.add_argument("--no-guide", action="store_true", help="Do not include USER_GUIDE.md in packages")
+    parser.add_argument("--no-guide", action="store_true", help="Do not include USER_GUIDE.md or guide.html in packages")
     parser.add_argument("--keep-stage", action="store_true", help="Keep unpacked staging directories in out-dir")
     args = parser.parse_args()
 
@@ -189,9 +234,10 @@ def main() -> int:
     guide_file = None if args.no_guide else (repo_root / "USER_GUIDE.md")
     if guide_file is not None and not guide_file.is_file():
         raise FileNotFoundError(f"USER_GUIDE.md not found: {guide_file}")
+    guide_html = None if args.no_guide else resolve_guide_html(repo_root, args.guide_html, skip_build=args.skip_build)
 
     if not args.skip_build:
-        build_binaries(core_dir, args.build_dir.resolve(), args.version, recorder=True)
+        build_binaries(core_dir, args.build_dir.resolve(), args.version)
 
     release_dir = core_dir / "Release"
     winmm_dll = release_dir / "winmm.dll"
@@ -205,7 +251,7 @@ def main() -> int:
     lite_stage = out_dir / lite_name
     lite_zip = out_dir / f"{lite_name}.zip"
 
-    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file)
+    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html)
     write_zip_from_dir(lite_stage, lite_zip)
     print(f"[ok] {lite_zip} ({lite_zip.stat().st_size / (1024 * 1024):.2f} MB)")
 
