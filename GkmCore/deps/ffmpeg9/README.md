@@ -1,11 +1,11 @@
-# FFmpeg 9.0.2 build inputs (LGPL v2.1+)
+# FFmpeg 9.1 build inputs (GPL v3)
 
 This directory makes the recorder and the bench self-contained: no external SDK path is needed to
 configure or compile.
 
 | Path | Contents |
 |---|---|
-| `include/` | Public headers copied verbatim from the FFmpeg 9.0.2 shared development package |
+| `include/` | Public headers copied verbatim from the FFmpeg 9.1 shared development package |
 | `*-63.lib` / `*-10.lib` / `*-61.lib` | MSVC import libraries for `avcodec`, `avformat`, `avutil`, `swscale` |
 | `*.exp` | Export files produced together with those import libraries |
 | `LICENSE` | FFmpeg license text |
@@ -34,5 +34,5 @@ Needed for recording: `avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`, `sws
 Replace `include/` and regenerate the import libraries from the new `.def` files, then update the
 `/DELAYLOAD:` names in `CMakeLists.txt` and the delay-load hook in `encode/avcodec.cpp`.
 
-Headers must match the DLL ABI exactly: mixing e.g. the FFmpeg 8 headers with the 9.0.2 DLLs
+Headers must match the DLL ABI exactly: mixing e.g. the FFmpeg 8 headers with the 9.1 DLLs
 compiles but crashes at runtime.

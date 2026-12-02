@@ -31,12 +31,31 @@ namespace {
 
 // ==================== Constants & Types ====================
 
+constexpr bool kLog = true;
+
+// HideFlags.HideAndDontSave (HideInHierarchy | NotEditable | DontSaveInEditor | DontSaveInBuild | DontUnloadUnusedAsset)
+constexpr int32_t kHideAndDontSave = 61;
+
 using InstanceVoidFn_t = void (*)(void*, const MethodInfo*);
 using InstanceBoolFn_t = bool (*)(void*, const MethodInfo*);
 using InstancePtrFn_t = void* (*)(void*, const MethodInfo*);
+using InstanceBoolFromPtrFn_t = bool (*)(void*, void*, const MethodInfo*);
+using InstanceVoidFromPtrFn_t = void (*)(void*, void*, const MethodInfo*);
+using InstanceVoidFromIntFn_t = void (*)(void*, int32_t, const MethodInfo*);
 using StaticVoidFromPtrFn_t = void (*)(void*, const MethodInfo*);
 using StaticPtrFromPtrFn_t = void* (*)(void*, const MethodInfo*);
 using RTCtor4Fn_t = void (*)(void*, int32_t, int32_t, int32_t, int32_t, const MethodInfo*);
+
+struct PinnedKeyword {
+    void* str = nullptr;
+    void* gcHandle = nullptr;
+};
+
+struct LinearMaterialCache {
+    void* material = nullptr;
+    void* gcHandle = nullptr;
+    void* lastShader = nullptr;
+};
 
 // ==================== IL2CPP Metadata Reflection ====================
 
@@ -49,6 +68,7 @@ il2cpp::AutoClass _clsPostPass{
 il2cpp::AutoClass _clsMaterialLib{
     "MaterialLibrary", "UnityEngine.Rendering.Universal", "Unity.RenderPipelines.Universal.Runtime", "PostProcessPass"
 };
+il2cpp::AutoClass _clsMaterial{"Material", "UnityEngine", "UnityEngine.CoreModule"};
 il2cpp::AutoClass _clsRenderTexture{"RenderTexture", "UnityEngine", "UnityEngine.CoreModule"};
 il2cpp::AutoClass _clsTexture{"Texture", "UnityEngine", "UnityEngine.CoreModule"};
 il2cpp::AutoClass _clsRTHandle{"RTHandle", "UnityEngine.Rendering", "Unity.RenderPipelines.Core.Runtime"};
@@ -62,6 +82,14 @@ il2cpp::AutoClass _clsRenderingUtils{
 il2cpp::AutoField _offPostMaterials{&_clsPostPass, "m_Materials"};
 il2cpp::AutoField _offMatUber{&_clsMaterialLib, "uber"};
 
+il2cpp::AutoMethod<InstanceVoidFromPtrFn_t> _fnMatCtorFromMat{&_clsMaterial, ".ctor", {"UnityEngine.Material"}};
+il2cpp::AutoMethod<InstancePtrFn_t> _fnMatGetShader{&_clsMaterial, "get_shader", 0};
+il2cpp::AutoMethod<InstanceVoidFromPtrFn_t> _fnMatCopyProps{&_clsMaterial, "CopyPropertiesFromMaterial", 1};
+il2cpp::AutoMethod<InstancePtrFn_t> _fnMatGetKeywords{&_clsMaterial, "get_shaderKeywords", 0};
+il2cpp::AutoMethod<InstanceVoidFromPtrFn_t> _fnMatSetKeywords{&_clsMaterial, "set_shaderKeywords", 1};
+il2cpp::AutoMethod<InstanceBoolFromPtrFn_t> _fnMatIsKeywordEnabled{&_clsMaterial, "IsKeywordEnabled", {"System.String"}};
+il2cpp::AutoMethod<InstanceVoidFromPtrFn_t> _fnMatDisableKeyword{&_clsMaterial, "DisableKeyword", {"System.String"}};
+
 il2cpp::AutoMethod<InstancePtrFn_t> _fnRTHandleRT{&_clsRTHandle, "get_rt", 0};
 il2cpp::AutoMethod<InstanceVoidFn_t> _fnRTHandleRelease{&_clsRTHandle, "Release", 0};
 il2cpp::AutoMethod<StaticPtrFromPtrFn_t> _fnRTHandlesAlloc{&_clsRTHandles, "Alloc", {"UnityEngine.RenderTexture"}};
@@ -72,6 +100,7 @@ il2cpp::AutoMethod<InstanceBoolFn_t> _fnRTCreate{&_clsRenderTexture, "Create", 0
 il2cpp::AutoMethod<InstanceVoidFn_t> _fnRTRelease{&_clsRenderTexture, "Release", 0};
 il2cpp::AutoMethod<InstancePtrFn_t> _fnTexNativePtr{&_clsTexture, "GetNativeTexturePtr", 0};
 il2cpp::AutoMethod<StaticVoidFromPtrFn_t> _fnObjectDestroy{&unity::classes::Object, "Destroy", 1};
+il2cpp::AutoMethod<InstanceVoidFromIntFn_t> _fnObjectSetHideFlags{&unity::classes::Object, "set_hideFlags", 1};
 il2cpp::AutoMethod<StaticPtrFromPtrFn_t> _fnGCHandleAlloc{&_clsGCHandle, "Alloc", {"System.Object"}};
 il2cpp::AutoMethod<StaticVoidFromPtrFn_t> _fnGCHandleFree{&_clsGCHandle, "FreeHandle", {"System.IntPtr"}};
 
@@ -82,6 +111,10 @@ thread_local bool wantContinuousThisFrame = false;
 thread_local bool wantOneShotThisFrame = false;
 thread_local bool capturedContinuousThisPass = false;
 thread_local bool capturedOneShotThisPass = false;
+
+PinnedKeyword kwGamma20Pin{};
+PinnedKeyword kwLinearToSrgbPin{};
+LinearMaterialCache linearMat{};
 
 std::atomic<const UberConsumer*> continuousConsumer{nullptr};
 std::atomic<const UberConsumer*> oneShotConsumer{nullptr};
@@ -137,6 +170,73 @@ AutoHookMethod _regRenderingUtilsFinalBlit{
 
 // -------------------- Blit Dispatch --------------------
 
+void* EnsureKeywordString(PinnedKeyword& slot, const char* utf8) {
+    if (slot.str) return slot.str;
+    il2cpp::String* const managed = il2cpp::NewString(utf8);
+    if (!managed) return nullptr;
+    slot.gcHandle = _fnGCHandleAlloc(managed, nullptr);
+    slot.str = managed;
+    return slot.str;
+}
+
+void ReleaseLinearMaterial() {
+    if (linearMat.material && unity::GetNativePtr(linearMat.material)) {
+        _fnObjectDestroy(linearMat.material, nullptr);
+    }
+    if (linearMat.gcHandle) {
+        _fnGCHandleFree(linearMat.gcHandle, nullptr);
+    }
+    linearMat = {};
+}
+
+void* ResolveLinearUberMaterial(void* material) {
+    if (!material || !unity::GetNativePtr(material)) return material;
+
+    void* const kwGamma20 = EnsureKeywordString(kwGamma20Pin, "_GAMMA_20");
+    void* const kwLinearToSrgb = EnsureKeywordString(kwLinearToSrgbPin, "_LINEAR_TO_SRGB_CONVERSION");
+    const bool hasGamma20 = kwGamma20 && _fnMatIsKeywordEnabled(material, kwGamma20, nullptr);
+    const bool hasLinearToSrgb = kwLinearToSrgb && _fnMatIsKeywordEnabled(material, kwLinearToSrgb, nullptr);
+    if (!hasGamma20 && !hasLinearToSrgb) {
+        return material;
+    }
+
+    void* const sourceShader = _fnMatGetShader(material, nullptr);
+    const bool cloneAlive = linearMat.material && unity::GetNativePtr(linearMat.material) != nullptr &&
+                            linearMat.lastShader == sourceShader;
+    if (!cloneAlive) {
+        ReleaseLinearMaterial();
+        void* const cloned = il2cpp::NewObject(_clsMaterial.klass);
+        if (!cloned) return material;
+        _fnMatCtorFromMat(cloned, material, nullptr);
+        if (!unity::GetNativePtr(cloned)) {
+            _fnObjectDestroy(cloned, nullptr);
+            return material;
+        }
+        _fnObjectSetHideFlags(cloned, kHideAndDontSave, nullptr);
+        linearMat.gcHandle = _fnGCHandleAlloc(cloned, nullptr);
+        linearMat.material = cloned;
+        linearMat.lastShader = sourceShader;
+    }
+
+    // CopyPropertiesFromMaterial is still needed after Material(Material) to copy runtime textures (_InternalLut).
+    _fnMatCopyProps(linearMat.material, material, nullptr);
+    void* const keywords = _fnMatGetKeywords(material, nullptr);
+    _fnMatSetKeywords(linearMat.material, keywords, nullptr);
+
+    if (hasGamma20) _fnMatDisableKeyword(linearMat.material, kwGamma20, nullptr);
+    if (hasLinearToSrgb) _fnMatDisableKeyword(linearMat.material, kwLinearToSrgb, nullptr);
+
+    static bool loggedClone = false;
+    if (!loggedClone) {
+        loggedClone = true;
+        log_write<kLog>(
+            L"[uber_hdr] cloning UberPost replay material to strip non-linear keywords (gamma20={}, linearToSrgb={})\n",
+            hasGamma20, hasLinearToSrgb
+        );
+    }
+    return linearMat.material;
+}
+
 void DispatchUberBlit(void* cmd, void* sourceHandle, void* destHandle, void* material, int32_t passIndex) {
     const bool needCont = wantContinuousThisFrame && !capturedContinuousThisPass;
     const bool needShot = wantOneShotThisFrame && !capturedOneShotThisPass;
@@ -153,17 +253,19 @@ void DispatchUberBlit(void* cmd, void* sourceHandle, void* destHandle, void* mat
     }
     if (width <= 0 || height <= 0) return;
 
+    void* const replayMaterial = ResolveLinearUberMaterial(material);
+
     if (needCont) {
         if (auto* const consumer = continuousConsumer.load(std::memory_order_acquire);
             consumer && consumer->onUberPost) {
-            consumer->onUberPost(cmd, sourceHandle, material, passIndex, sourceInfo, width, height);
+            consumer->onUberPost(cmd, sourceHandle, replayMaterial, passIndex, sourceInfo, width, height);
         }
         capturedContinuousThisPass = true;
     }
 
     if (needShot) {
         if (auto* const consumer = oneShotConsumer.load(std::memory_order_acquire); consumer && consumer->onUberPost) {
-            consumer->onUberPost(cmd, sourceHandle, material, passIndex, sourceInfo, width, height);
+            consumer->onUberPost(cmd, sourceHandle, replayMaterial, passIndex, sourceInfo, width, height);
         }
         capturedOneShotThisPass = true;
     }
@@ -231,9 +333,7 @@ void VLPostPass_Render_Hook(void* self, void* cmd, void* renderingData, const Me
     }
 }
 
-// A slot can outlive the Live scene that created its RenderTexture: the managed object stays
-// pinned while the backing D3D11 texture is released or rebuilt. A size match alone therefore
-// does not prove the cached pointer is still usable, so re-derive and validate it.
+// Scene transitions can rebuild the backing D3D11 texture even while the pinned managed RT survives.
 bool RefreshSlotNativeTexture(CaptureSlot& slot) {
     if (!unity::GetNativePtr(slot.renderTexture)) return false;
     void* const native = _fnTexNativePtr(slot.renderTexture, nullptr);
