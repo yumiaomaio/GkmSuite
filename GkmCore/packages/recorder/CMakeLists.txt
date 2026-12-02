@@ -22,10 +22,15 @@ if (NOT EXISTS "${FFMPEG_INCLUDE_DIR}/libavcodec/avcodec.h")
     message(FATAL_ERROR "Vendored FFmpeg headers are missing: ${FFMPEG_INCLUDE_DIR}")
 endif()
 
-set(FFMPEG_DIR "${RECORDER_ROOT}/../ffmpeg-9.0.2" CACHE PATH
+set(FFMPEG_DIR "${RECORDER_ROOT}/../other/ffmpeg-9.1-full_build-shared" CACHE PATH
     "FFmpeg 9 shared dev package (runtime DLLs only)")
 if (NOT EXISTS "${FFMPEG_DIR}/bin/avcodec-63.dll")
     foreach (candidate
+            "${RECORDER_ROOT}/../other/ffmpeg-9.1-full_build-shared"
+            "${RECORDER_ROOT}/../ffmpeg-9.1-full_build-shared"
+            "${RECORDER_ROOT}/../other/ffmpeg-9.1"
+            "${RECORDER_ROOT}/../ffmpeg-9.1"
+            "${RECORDER_ROOT}/ffmpeg-9.1"
             "${RECORDER_ROOT}/../other/ffmpeg-9.0.2"
             "${RECORDER_ROOT}/ffmpeg-9.0.2"
             "${RECORDER_ROOT}/../ffmpeg-9.0.2")
