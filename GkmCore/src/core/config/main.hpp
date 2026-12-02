@@ -47,7 +47,7 @@ inline ConfigBool HtmlDumpUrl{false, L"html_dump_url"};
 inline ConfigBool HtmlDumpContent{false, L"html_dump_content"};
 inline ConfigEnum HtmlCopy{Enums::HtmlCopy::Disabled, L"html_copy"};
 
-inline ConfigEnum PlatformSpoof{Enums::PlatformSpoof::Android, L"platform_spoof"};
+inline ConfigEnum PlatformSpoof{Enums::PlatformSpoof::Disabled, L"platform_spoof"};
 
 // Experimental toggles / overrides
 inline ConfigBool D3d12ComputeCompat{false, L"d3d12_compute_compat"};

@@ -218,11 +218,11 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
         },
         {
             "platform_spoof", SettingSection::GeneralWindow, SettingType::Select, false,
-            EnumVal(PlatformSpoof::Android), 0.0f,
+            EnumVal(PlatformSpoof::Disabled), 0.0f,
             EnumMinF<PlatformSpoof>(), EnumMaxF<PlatformSpoof>(), 1.0f,
             L"平台身份伪装", L"Platform Identity Spoof",
-            L"覆写游戏上报的运行平台标识；伪装为 Android / iOS 登录时将关闭 DMM 商店与内购（需重启游戏 · 默认 Android）。",
-            L"Overrides the reported client platform; spoofing Android / iOS disables DMM store and in-app purchases (restart required · default Android).",
+            L"覆写游戏上报的运行平台标识；伪装为 Android / iOS 登录支持免 DMM 启动器直登，但会关闭 DMM 商店与内购（需重启游戏 · 默认禁用）。",
+            L"Overrides the reported client platform; spoofing Android / iOS allows launcher-free startup but disables DMM store and in-app purchases (restart required · default Disabled).",
             {
                 {EnumVal(PlatformSpoof::Disabled), L"禁用 (Windows / DMM)", L"Disabled (Win / DMM)"},
                 {EnumVal(PlatformSpoof::Ios), L"iOS", L"iOS"},
