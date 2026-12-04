@@ -65,7 +65,7 @@ inline bool SetScaleIfChanged(void* transform, const unity::Vector3& target, con
     unity::Vector3 next = target;
     unity::SetLocalScale(native, &next);
     if (tag) {
-        log_write<true>(
+        log_write<kVerboseLog>(
             L"[anim] {} scale ({:.3f},{:.3f},{:.3f}) -> ({:.3f},{:.3f},{:.3f})\n", tag, current.x, current.y, current.z,
             target.x, target.y, target.z
         );
@@ -94,7 +94,7 @@ inline bool SetSizeDeltaX(void* rectTransform, float width, const wchar_t* tag) 
 
     unity::SetSizeDelta(rectTransform, unity::Vector2{width, current.y});
     if (tag) {
-        log_write<true>(L"[anim] {} sizeDelta.x {:.1f} -> {:.1f}\n", tag, current.x, width);
+        log_write<kVerboseLog>(L"[anim] {} sizeDelta.x {:.1f} -> {:.1f}\n", tag, current.x, width);
     }
     return true;
 }
@@ -106,7 +106,7 @@ inline bool SetAnchoredPositionX(void* rectTransform, float posX, const wchar_t*
 
     unity::SetAnchoredPosition(rectTransform, unity::Vector2{posX, current.y});
     if (tag) {
-        log_write<true>(L"[anim] {} anchoredPos.x {:.1f} -> {:.1f}\n", tag, current.x, posX);
+        log_write<kVerboseLog>(L"[anim] {} anchoredPos.x {:.1f} -> {:.1f}\n", tag, current.x, posX);
     }
     return true;
 }

@@ -33,7 +33,7 @@ void LifecycleState::EnterAdv(void* presenter, bool isHorizontal, std::wstring_v
     embeddedLiveActive = false;
     liveActive = standaloneLiveActive;
 
-    log_write<kLog>(
+    log_write<kLog && kVerboseLog>(
         L"[adv] session {} begin source={} presenter={:p} isHorizontal={}\n", advSession, source, presenter,
         static_cast<int>(isHorizontal)
     );
@@ -43,7 +43,7 @@ void LifecycleState::EnterAdv(void* presenter, bool isHorizontal, std::wstring_v
         log_write<kLog>(L"[state] ADV playback: 1\n");
         NotifyScene();
     } else {
-        log_write<kLog>(L"[state] ADV replay notification (already playing)\n");
+        log_write<kLog && kVerboseLog>(L"[state] ADV replay notification (already playing)\n");
         NotifyScene();
     }
 }
@@ -52,7 +52,7 @@ void LifecycleState::ExitAdv(void* presenter) {
     if (!advActive && !embeddedLiveActive && !horizontalAdvActive && !advPresenter) return;
 
     if (!presenter || advPresenter == presenter) {
-        log_write<kLog>(L"[adv] Base owner cleared: {:p}/{}\n", advPresenter, advPresenterSession);
+        log_write<kLog && kVerboseLog>(L"[adv] Base owner cleared: {:p}/{}\n", advPresenter, advPresenterSession);
         advPresenter = nullptr;
         advPresenterSession = 0;
     }
@@ -88,12 +88,12 @@ void LifecycleState::ExitLive(void* presenter) {
 
 void LifecycleState::BeginAdvSession(void* presenter, std::wstring_view source) {
     ++advSession;
-    log_write<kLog>(L"[adv] session {} begin source={} presenter={:p}\n", advSession, source, presenter);
+    log_write<kLog && kVerboseLog>(L"[adv] session {} begin source={} presenter={:p}\n", advSession, source, presenter);
 }
 
 void LifecycleState::SetAdvPresenter(void* presenter) {
     if (advPresenter == presenter && advPresenterSession == advSession) return;
-    log_write<kLog>(
+    log_write<kLog && kVerboseLog>(
         L"[adv] Base owner: {:p}/{} -> {:p}/{}\n", advPresenter, advPresenterSession, presenter, advSession
     );
     advPresenter = presenter;
@@ -102,7 +102,7 @@ void LifecycleState::SetAdvPresenter(void* presenter) {
 
 void LifecycleState::ClearAdvPresenter(void* presenter) {
     if (advPresenter != presenter) return;
-    log_write<kLog>(L"[adv] Base owner cleared: {:p}/{}\n", presenter, advPresenterSession);
+    log_write<kLog && kVerboseLog>(L"[adv] Base owner cleared: {:p}/{}\n", presenter, advPresenterSession);
     advPresenter = nullptr;
     advPresenterSession = 0;
 }
@@ -127,7 +127,7 @@ void LifecycleState::SetHorizontalVideoActive(bool active) {
 }
 
 void LifecycleState::NotifyAdvReplay() {
-    log_write<kLog>(L"[state] ADV replay notification (already playing)\n");
+    log_write<kLog && kVerboseLog>(L"[state] ADV replay notification (already playing)\n");
     NotifyScene();
 }
 

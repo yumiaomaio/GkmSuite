@@ -144,7 +144,7 @@ void ApplyGroupLayout(
         _fnSetAnchoredPos(rootTransform, landscapePos, nullptr);
         Vector3 newScale{scale, scale, 1.0f};
         unity::SetLocalScale(native, &newScale);
-        log_write<kLog>(
+        log_write<kLog && kVerboseLog>(
             L"[footer] {} landscape: pos->({:.1f},{:.1f}) scale->({:.2f},{:.2f})\n", tag, landscapePos.x,
             landscapePos.y, newScale.x, newScale.y
         );
@@ -154,7 +154,9 @@ void ApplyGroupLayout(
     _fnSetAnchoredPos(rootTransform, portraitPos, nullptr);
     Vector3 neutralScale{1.0f, 1.0f, 1.0f};
     unity::SetLocalScale(native, &neutralScale);
-    log_write<kLog>(L"[footer] {} portrait: restored baseline ({:.1f},{:.1f})\n", tag, portraitPos.x, portraitPos.y);
+    log_write<kLog && kVerboseLog>(
+        L"[footer] {} portrait: restored baseline ({:.1f},{:.1f})\n", tag, portraitPos.x, portraitPos.y
+    );
 }
 
 void ApplyFooterLayout(void* view) {

@@ -1,9 +1,10 @@
 #pragma once
 #include <algorithm>
-#include <format>
-#include <utility>
-#include <mutex>
 #include <filesystem>
+#include <format>
+#include <mutex>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include "core/util/data_dir.hpp"
 #include "core/util/platform.hpp"
@@ -12,12 +13,16 @@
 #define GKMHOOK_DBG 1
 #endif
 
+#ifndef GKMHOOK_VERBOSE_LOG
+#define GKMHOOK_VERBOSE_LOG 0
+#endif
 
 // CONFIG_DIR is provided by core/util/data_dir.hpp.
 constexpr auto LOG_FILENAME = L"gkmhook.log";
 constexpr size_t kMaxRotatedLogs = 5;
 constexpr bool kLogEnabled = true;
 constexpr bool kDbgEnabled = GKMHOOK_DBG != 0;
+constexpr bool kVerboseLog = GKMHOOK_VERBOSE_LOG != 0;
 
 inline void* logFile = nullptr;
 inline std::mutex logMutex;
@@ -108,7 +113,11 @@ inline void log_shutdown() {
     }
 }
 
-inline void WriteLogLine(const std::string& line) {
+inline void WriteLogLine(std::string_view line) {
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+        line.remove_suffix(1);
+    }
+
     std::scoped_lock lock(logMutex);
     if (!logFile) return;
     SYSTEMTIME st;
@@ -117,7 +126,9 @@ inline void WriteLogLine(const std::string& line) {
     snprintf(ts, sizeof(ts), "[%02u:%02u:%02u.%03u] ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
     DWORD w;
     WriteFile(logFile, ts, static_cast<DWORD>(strlen(ts)), &w, nullptr);
-    WriteFile(logFile, line.data(), static_cast<DWORD>(line.size()), &w, nullptr);
+    if (!line.empty()) {
+        WriteFile(logFile, line.data(), static_cast<DWORD>(line.size()), &w, nullptr);
+    }
     WriteFile(logFile, "\r\n", 2, &w, nullptr);
 }
 

@@ -27,6 +27,11 @@ struct Text {
         ? L"解析失败，继续游戏可能会引发游戏异常，建议立即关闭游戏并删除或者更新插件"
         : L"Resolution failed. Continuing may cause game anomalies; close the "
           L"game and remove or update the plugin";
+    inline static const std::wstring_view NoticePluginConflict = IsChinese()
+        ? L"初始化失败，可能与环境中其他插件（如其它代理 DLL 或窗口解锁插件）冲突。本插件已跳过挂载，游戏将继续运行"
+        : L"Initialization failed, possibly due to a conflict with another plugin "
+          L"(such as another proxy DLL or window-unlock mod). Hook attachment was "
+          L"skipped and the game will continue running";
     inline static const std::wstring_view NoticeTitleChanged = IsChinese() ? L"设置已变更" : L"Settings changed";
     inline static const std::wstring_view NoticeSettingsWillApply = IsChinese()
         ? L"「全局启用 Hook」状态已变更，将在下次启动游戏时生效"

@@ -206,7 +206,7 @@ void PropMgr_AddProp_Hook(
 
     if (void* prop = _fnPropMgrGetProp(self, id, nullptr)) {
         trackedDarkProps.try_emplace(prop, DarkPropState{});
-        log_write<kLog>(
+        log_write<kLog && kVerboseLog>(
             L"[adv] Tracked dark prop '{}' (prefab='{}') prop={:p}\n", il2cpp::ManagedStringView(id),
             unity::GetName(prefab), prop
         );

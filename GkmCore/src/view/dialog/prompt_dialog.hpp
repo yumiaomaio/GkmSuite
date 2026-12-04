@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -37,7 +38,6 @@ struct PromptDialogProps
     std::wstring okText = L"确定";
 
     bool closeOnBackdrop = true;
-    bool closeOnEsc = true;
 
     std::optional<float> width;
 };
@@ -138,7 +138,9 @@ public:
 
     void Show(const PromptDialogProps& props);
     void Hide();
+    void SyncAnchor();
     void SetCustomContent(std::shared_ptr<IDialogContent> content);
+    bool IsValid() const { return overlay_ != nullptr; }
     bool IsVisible() const { return state_ != DialogAnimState::Hidden; }
 
     void SetScaleOverride(std::optional<float> scale);
@@ -173,12 +175,17 @@ private:
 
     DialogHitArea HitTest(D2D1_POINT_2F pt) const;
 
-    bool OnKeyDown(WPARAM key);
     bool OnLButtonDown(D2D1_POINT_2F pt);
     bool OnLButtonUp(D2D1_POINT_2F pt);
     bool OnMouseMove(D2D1_POINT_2F pt);
     bool OnMouseWheel(D2D1_POINT_2F pt, int wheelDelta);
     void OnMouseLeave();
+    void ResetInteraction();
+
+    uint64_t showGeneration_ = 0;
+    ID2D1DeviceContext* lastRt_ = nullptr;
+    float lastDpiScale_ = 0.0f;
+    bool trackingMouse_ = false;
 
     DialogAnimState state_ = DialogAnimState::Hidden;
     std::chrono::steady_clock::time_point animStart_;

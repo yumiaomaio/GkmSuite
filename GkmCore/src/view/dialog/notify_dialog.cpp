@@ -33,31 +33,56 @@ struct DialogRequest {
 
 constexpr UINT WM_APP_DIALOG_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_DIALOG_HIDE = WM_APP + 4;
+constexpr UINT WM_APP_DIALOG_SYNC = WM_APP + 5;
 
 // ==================== Internal State ====================
 
 std::mutex threadMutex;
+std::mutex stateMutex;
 std::thread dialogThread;
 std::atomic<DWORD> dialogThreadId{0};
+std::atomic<bool> threadRunning{false};
 std::atomic<bool> dialogVisible{false};
 std::atomic<bool> shuttingDown{false};
 
 // ==================== Implementation & Slices ====================
 
 void DialogThreadProc(HANDLE readyEvent) {
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
     HWND host = GetHWnd();
     if (!host || !IsWindow(host)) {
         log_write<true>(L"[notify] dialog thread: no host window, exiting\n");
+        threadRunning.store(false, std::memory_order_release);
         if (readyEvent) SetEvent(readyEvent);
         return;
     }
 
     PromptDialog dialog(host);
+    if (!dialog.IsValid()) {
+        log_write<true>(L"[notify] dialog thread: failed to initialize overlay, exiting\n");
+        threadRunning.store(false, std::memory_order_release);
+        if (readyEvent) SetEvent(readyEvent);
+        return;
+    }
+
     // Force Win32 message queue creation before signaling readiness to PostThreadMessageW callers.
     MSG msg{};
     PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
-    dialogThreadId.store(GetCurrentThreadId(), std::memory_order_release);
+    bool shouldExit = false;
+    {
+        std::scoped_lock stateLock(stateMutex);
+        if (shuttingDown.load(std::memory_order_acquire)) {
+            shouldExit = true;
+        } else {
+            dialogThreadId.store(GetCurrentThreadId(), std::memory_order_release);
+        }
+    }
     if (readyEvent) SetEvent(readyEvent);
+    if (shouldExit) {
+        threadRunning.store(false, std::memory_order_release);
+        return;
+    }
     log_write<true>(L"[notify] dialog thread ready\n");
 
     while (GetMessageW(&msg, nullptr, 0, 0)) {
@@ -65,35 +90,52 @@ void DialogThreadProc(HANDLE readyEvent) {
             auto* req = reinterpret_cast<DialogRequest*>(msg.lParam);
             dialog.events = {};
             dialog.events.onConfirm = [&dialog, cb = std::move(req->onConfirm)] {
-                dialogVisible = false;
+                dialogVisible.store(false, std::memory_order_release);
                 if (cb) cb();
                 dialog.Hide();
             };
             dialog.events.onCancel = [&dialog] {
-                dialogVisible = false;
+                dialogVisible.store(false, std::memory_order_release);
                 dialog.Hide();
             };
             dialog.events.onClose = [&dialog] {
-                dialogVisible = false;
+                dialogVisible.store(false, std::memory_order_release);
                 dialog.Hide();
             };
             dialog.Show(req->props);
+            dialogVisible.store(dialog.IsVisible(), std::memory_order_release);
             delete req;
         } else if (msg.message == WM_APP_DIALOG_HIDE) {
-            dialogVisible = false;
+            dialogVisible.store(false, std::memory_order_release);
             dialog.Hide();
+        } else if (msg.message == WM_APP_DIALOG_SYNC) {
+            dialog.SyncAnchor();
         }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
 
-    dialogThreadId.store(0, std::memory_order_release);
+    MSG leftover{};
+    while (PeekMessageW(&leftover, nullptr, WM_APP_DIALOG_SHOW, WM_APP_DIALOG_SHOW, PM_REMOVE)) {
+        delete reinterpret_cast<DialogRequest*>(leftover.lParam);
+    }
+
+    {
+        std::scoped_lock stateLock(stateMutex);
+        dialogThreadId.store(0, std::memory_order_release);
+    }
+    threadRunning.store(false, std::memory_order_release);
 }
 
 void EnsureThread() {
     std::scoped_lock lock(threadMutex);
-    if (shuttingDown.load(std::memory_order_acquire) || dialogThread.joinable()) return;
+    if (shuttingDown.load(std::memory_order_acquire)) return;
+    if (dialogThread.joinable()) {
+        if (threadRunning.load(std::memory_order_acquire)) return;
+        dialogThread.join();
+    }
 
+    threadRunning.store(true, std::memory_order_release);
     HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     dialogThread = std::thread(DialogThreadProc, readyEvent);
     if (readyEvent) {
@@ -103,6 +145,10 @@ void EnsureThread() {
 }
 
 void PostShow(DialogRequest* req) {
+    if (shuttingDown.load(std::memory_order_acquire)) {
+        delete req;
+        return;
+    }
     EnsureThread();
     const DWORD tid = dialogThreadId.load(std::memory_order_acquire);
     if (!tid) {
@@ -110,31 +156,18 @@ void PostShow(DialogRequest* req) {
         return;
     }
     if (PostThreadMessageW(tid, WM_APP_DIALOG_SHOW, 0, reinterpret_cast<LPARAM>(req))) {
-        dialogVisible = true;
+        dialogVisible.store(true, std::memory_order_release);
     } else {
         delete req;
     }
 }
 
 AutoInit _subNotifyShutdown{[] {
-    HookEngine::ShutdownRequested.subscribe([](bool isProcessTerminate) {
-        shuttingDown.store(true, std::memory_order_release);
-        std::thread threadToFinish;
-        DWORD tid = 0;
-        {
-            std::scoped_lock lock(threadMutex);
-            tid = dialogThreadId.load(std::memory_order_acquire);
-            threadToFinish = std::move(dialogThread);
+    HookEngine::WindowGeometryChanged.subscribe([] {
+        if (!dialogVisible.load(std::memory_order_acquire)) return;
+        if (const DWORD tid = dialogThreadId.load(std::memory_order_acquire)) {
+            PostThreadMessageW(tid, WM_APP_DIALOG_SYNC, 0, 0);
         }
-        if (!threadToFinish.joinable()) return;
-        if (isProcessTerminate) {
-            threadToFinish.detach();
-            return;
-        }
-        if (tid) {
-            PostThreadMessageW(tid, WM_QUIT, 0, 0);
-        }
-        threadToFinish.join();
     });
 }};
 
@@ -182,6 +215,30 @@ void Hide() {
 
 bool IsVisible() {
     return dialogVisible;
+}
+
+void Shutdown(bool isProcessTerminate) {
+    DWORD tid = 0;
+    {
+        std::scoped_lock stateLock(stateMutex);
+        shuttingDown.store(true, std::memory_order_release);
+        tid = dialogThreadId.load(std::memory_order_acquire);
+    }
+    dialogVisible.store(false, std::memory_order_release);
+    std::thread threadToFinish;
+    {
+        std::scoped_lock lock(threadMutex);
+        threadToFinish = std::move(dialogThread);
+    }
+    if (!threadToFinish.joinable()) return;
+    if (isProcessTerminate) {
+        threadToFinish.detach();
+        return;
+    }
+    if (tid) {
+        PostThreadMessageW(tid, WM_QUIT, 0, 0);
+    }
+    threadToFinish.join();
 }
 
 } // namespace NotifyDialog

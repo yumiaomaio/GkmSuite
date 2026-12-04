@@ -317,7 +317,7 @@ void StretchTargets(
 
         snapshot.SaveIfMissing(target, curScale);
         if (tag) {
-            log_write<kLog>(
+            log_write<kLog && kVerboseLog>(
                 L"[adv] Stretch {} '{}' ({:.4f},{:.4f},{:.4f})→({:.4f},1,1) uim={:p}\n", tag, unity::GetName(target),
                 curScale.x, curScale.y, curScale.z, targetScale, uiManager
             );
@@ -371,7 +371,7 @@ void DisableContainerMasks(const std::vector<void*>& uiManagers) {
                 _fnBehaviourSetEnabled(rawImgComp, false, nullptr);
                 rawDisabled = true;
             }
-            log_write<kLog>(
+            log_write<kLog && kVerboseLog>(
                 L"[adv] Disabled 3:4 Mask on '{}' uim={:p} rawDisabled={}\n", unity::GetName(go), uiManager, rawDisabled
             );
         }
@@ -554,7 +554,7 @@ void Apply() {
     auto uiManagers = CollectVerticalUIManagers();
     if (uiManagers.empty()) return;
 
-    log_write<kLog>(
+    log_write<kLog && kVerboseLog>(
         L"[adv] Apply stretch layout (physAspect={:.4f} session={})\n", physAspect, LifecycleState::GetAdvSession()
     );
     for (void* uiManager : uiManagers) {

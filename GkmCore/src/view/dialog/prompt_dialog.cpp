@@ -106,7 +106,10 @@ PromptDialog::PromptDialog(HWND hostWindow)
 {
     overlay_ = std::make_unique<DCompOverlay>();
     if (!overlay_->Create(hostWindow, L"PromptDialogWnd", L"PromptDialog"))
+    {
+        overlay_.reset();
         return;
+    }
 
     d2d_ = overlay_->Factory();
     dwrite_ = overlay_->DWrite();
@@ -128,23 +131,40 @@ PromptDialog::PromptDialog(HWND hostWindow)
     overlay_->SetInputCallback([this](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return HandleInput(hwnd, msg, wParam, lParam);
     });
+    overlay_->SetDeactivatedCallback([this] { ResetInteraction(); });
+    overlay_->SetCloseCallback([this] {
+        const uint64_t gen = showGeneration_;
+        if (events.onClose)
+            events.onClose();
+        if (gen == showGeneration_)
+            Hide();
+    });
 }
 
 PromptDialog::~PromptDialog() = default;
 
 void PromptDialog::Show(const PromptDialogProps& p)
 {
+    ++showGeneration_;
     props = p;
     scrollOffset_ = 0.0f;
     pressed_ = PressedButton::None;
     hoverArea_ = DialogHitArea::None;
     draggingScroll_ = false;
+    trackingMouse_ = false;
     layoutDirty_ = true;
+
+    if (!overlay_)
+    {
+        state_ = DialogAnimState::Hidden;
+        return;
+    }
+
     state_ = DialogAnimState::Showing;
     animStart_ = std::chrono::steady_clock::now();
-
-    if (overlay_)
-        overlay_->Show();
+    overlay_->Show();
+    if (!overlay_->IsVisible())
+        state_ = DialogAnimState::Hidden;
 }
 
 void PromptDialog::SetCustomContent(std::shared_ptr<IDialogContent> content)
@@ -167,10 +187,25 @@ void PromptDialog::Hide()
 {
     if (state_ == DialogAnimState::Hidden || state_ == DialogAnimState::Hiding)
         return;
+    pressed_ = PressedButton::None;
+    draggingScroll_ = false;
+    hoverArea_ = DialogHitArea::None;
+
+    if (!overlay_ || !overlay_->IsVisible())
+    {
+        state_ = DialogAnimState::Hidden;
+        return;
+    }
+
     state_ = DialogAnimState::Hiding;
     animStart_ = std::chrono::steady_clock::now();
+    overlay_->RequestRender();
+}
+
+void PromptDialog::SyncAnchor()
+{
     if (overlay_)
-        overlay_->RequestRender();
+        overlay_->SyncAnchor();
 }
 
 // ==================== Sizes ====================
@@ -525,6 +560,19 @@ bool PromptDialog::Draw(ID2D1DeviceContext* rt, D2D1_SIZE_F target)
         return false;
     }
 
+    if (rt != lastRt_)
+    {
+        lastRt_ = rt;
+        d2d_ = overlay_->Factory();
+        dwrite_ = overlay_->DWrite();
+        layoutDirty_ = true;
+    }
+    if (overlay_->DpiScale() != lastDpiScale_)
+    {
+        lastDpiScale_ = overlay_->DpiScale();
+        layoutDirty_ = true;
+    }
+
     if (layoutDirty_ ||
         target.width != lastTargetSize_.width || target.height != lastTargetSize_.height)
     {
@@ -622,7 +670,7 @@ bool PromptDialog::HandleInput(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
     case WM_LBUTTONDOWN:
     {
         const bool handled = OnLButtonDown(toDip(lParam));
-        if (handled)
+        if (handled && (pressed_ != PressedButton::None || draggingScroll_))
             SetCapture(hwnd);
         overlay_->RequestRender();
         return handled;
@@ -637,36 +685,43 @@ bool PromptDialog::HandleInput(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
     }
     case WM_CAPTURECHANGED:
     {
-        pressed_ = PressedButton::None;
-        draggingScroll_ = false;
-        overlay_->RequestRender();
+        if (reinterpret_cast<HWND>(lParam) != hwnd)
+        {
+            pressed_ = PressedButton::None;
+            draggingScroll_ = false;
+            overlay_->RequestRender();
+        }
         return true;
     }
     case WM_MOUSEMOVE:
     {
+        if (!trackingMouse_)
+        {
+            TRACKMOUSEEVENT tme{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
+            if (TrackMouseEvent(&tme))
+                trackingMouse_ = true;
+        }
+        const DialogHitArea prevHover = hoverArea_;
         OnMouseMove(toDip(lParam));
-        TRACKMOUSEEVENT tme{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
-        TrackMouseEvent(&tme);
-        overlay_->RequestRender();
+        if (draggingScroll_ || hoverArea_ != prevHover)
+            overlay_->RequestRender();
         return true;
     }
     case WM_MOUSELEAVE:
+    {
+        trackingMouse_ = false;
+        const DialogHitArea prevHover = hoverArea_;
         OnMouseLeave();
-        overlay_->RequestRender();
+        if (prevHover != DialogHitArea::None)
+            overlay_->RequestRender();
         return true;
+    }
     case WM_MOUSEWHEEL:
     {
         POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ScreenToClient(hwnd, &pt);
         const bool handled =
             OnMouseWheel(D2D1::Point2F(pt.x / s, pt.y / s), GET_WHEEL_DELTA_WPARAM(wParam));
-        if (handled)
-            overlay_->RequestRender();
-        return handled;
-    }
-    case WM_KEYDOWN:
-    {
-        const bool handled = OnKeyDown(wParam);
         if (handled)
             overlay_->RequestRender();
         return handled;
@@ -970,20 +1025,6 @@ DialogHitArea PromptDialog::HitTest(D2D1_POINT_2F pt) const
     return DialogHitArea::Backdrop;
 }
 
-bool PromptDialog::OnKeyDown(WPARAM key)
-{
-    if (state_ == DialogAnimState::Hidden)
-        return false;
-    if (key == VK_ESCAPE && props.closeOnEsc)
-    {
-        if (events.onClose)
-            events.onClose();
-        Hide();
-        return true;
-    }
-    return false;
-}
-
 bool PromptDialog::OnLButtonDown(D2D1_POINT_2F pt)
 {
     if (state_ != DialogAnimState::Shown && state_ != DialogAnimState::Showing)
@@ -1011,9 +1052,11 @@ bool PromptDialog::OnLButtonDown(D2D1_POINT_2F pt)
     case DialogHitArea::Backdrop:
         if (props.closeOnBackdrop)
         {
+            const uint64_t gen = showGeneration_;
             if (events.onClose)
                 events.onClose();
-            Hide();
+            if (gen == showGeneration_)
+                Hide();
         }
         return true;
     default:
@@ -1035,18 +1078,29 @@ bool PromptDialog::OnLButtonUp(D2D1_POINT_2F pt)
     if (pressed_ == PressedButton::None)
         return false;
 
-    const DialogHitArea hit = HitTest(pt);
-    if ((pressed_ == PressedButton::Cancel && hit == DialogHitArea::CancelButton) ||
-        (pressed_ == PressedButton::Ok && hit == DialogHitArea::OkButton) ||
-        (pressed_ == PressedButton::Single && hit == DialogHitArea::SingleButton))
-    {
-        if (pressed_ == PressedButton::Cancel && events.onCancel)
-            events.onCancel();
-        else if (events.onConfirm)
-            events.onConfirm();
-        Hide();
-    }
+    const PressedButton clicked = pressed_;
     pressed_ = PressedButton::None;
+
+    const DialogHitArea hit = HitTest(pt);
+    const bool match =
+        (clicked == PressedButton::Cancel && hit == DialogHitArea::CancelButton) ||
+        (clicked == PressedButton::Ok && hit == DialogHitArea::OkButton) ||
+        (clicked == PressedButton::Single && hit == DialogHitArea::SingleButton);
+    if (match)
+    {
+        const uint64_t gen = showGeneration_;
+        if (clicked == PressedButton::Cancel)
+        {
+            if (events.onCancel)
+                events.onCancel();
+        }
+        else if (events.onConfirm)
+        {
+            events.onConfirm();
+        }
+        if (gen == showGeneration_)
+            Hide();
+    }
     return true;
 }
 
@@ -1077,6 +1131,18 @@ bool PromptDialog::OnMouseMove(D2D1_POINT_2F pt)
 void PromptDialog::OnMouseLeave()
 {
     hoverArea_ = DialogHitArea::None;
+}
+
+void PromptDialog::ResetInteraction()
+{
+    trackingMouse_ = false;
+    if (pressed_ == PressedButton::None && hoverArea_ == DialogHitArea::None && !draggingScroll_)
+        return;
+    pressed_ = PressedButton::None;
+    hoverArea_ = DialogHitArea::None;
+    draggingScroll_ = false;
+    if (overlay_)
+        overlay_->RequestRender();
 }
 
 bool PromptDialog::OnMouseWheel(D2D1_POINT_2F pt, int wheelDelta)

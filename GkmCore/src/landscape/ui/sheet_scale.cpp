@@ -171,7 +171,7 @@ void ApplySheetTargetScale(void* unityCanvas, const SheetCanvasState& state) {
     if (std::fabs(currentScaleFactor - target) <= target * kScaleTolerance) return;
     if (std::fabs(currentScaleFactor - baseline) > baseline * kScaleTolerance) return;
 
-    log_write<kLog>(L"[sheet] Active remediation: scaleFactor {:.4f} -> {:.4f}\n", currentScaleFactor, target);
+    log_write<kLog && kVerboseLog>(L"[sheet] Active remediation: scaleFactor {:.4f} -> {:.4f}\n", currentScaleFactor, target);
     Canvas_set_scaleFactor_Orig(unityCanvas, target, nullptr);
 }
 
@@ -287,7 +287,7 @@ void Canvas_set_scaleFactor_Hook(void* self, float value, const MethodInfo* meth
                 if (clientSize && _fnIsRootCanvas(self, nullptr) &&
                     TryComputeScaleClamp(*clientSize, it->second, baseline, target) &&
                     std::fabs(value - baseline) <= baseline * kScaleTolerance) {
-                    log_write<kLog>(L"[sheet] Intercepted scale-up: scaleFactor {:.4f} -> {:.4f}\n", value, target);
+                    log_write<kLog && kVerboseLog>(L"[sheet] Intercepted scale-up: scaleFactor {:.4f} -> {:.4f}\n", value, target);
                     value = target;
                 }
             }

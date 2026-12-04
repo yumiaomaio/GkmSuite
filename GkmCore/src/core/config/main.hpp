@@ -20,7 +20,7 @@ inline ConfigBool  Adv2DExpand{true, L"adv_2d_expand"};
 inline ConfigEnum LiveExpandMode{Enums::LiveExpandMode::Native, L"live_expand_mode"};
 inline ConfigEnum LiveSweatRemove{Enums::LiveSweatRemove::Off, L"live_sweat_remove"};
 inline ConfigFloat LiveFocalStrength{1.0f, L"live_focal_strength"};
-inline ConfigBool HdrPhotoOnShutter{true, L"hdr_photo_on_shutter"};
+inline ConfigBool HdrPhotoOnShutter{false, L"hdr_photo_on_shutter"};
 inline ConfigEnum HdrPhotoFormat{Enums::HdrPhotoFormat::UltraHdrJpeg, L"hdr_photo_format"};
 
 inline ConfigEnum UIAccentTheme{Enums::UIAccentTheme::Cyan, L"ui_accent_theme"};

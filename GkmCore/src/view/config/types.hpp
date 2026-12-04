@@ -460,10 +460,10 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
             {},
         },
         {
-            "hdr_photo_on_shutter", SettingSection::CameraPhoto, SettingType::Boolean, true, 0, 0.0f, 0.0f, 1.0f, 1.0f,
+            "hdr_photo_on_shutter", SettingSection::CameraPhoto, SettingType::Boolean, false, 0, 0.0f, 0.0f, 1.0f, 1.0f,
             L"快门同步导出 HDR 原片", L"Export Pre-Tonemap HDR on Shutter",
-            std::format(L"Live 拍照或 3D 摄影按下快门时，同步截取后处理前的高动态范围纹理保存至 {}/hdr_photos（实时生效 · 快捷键 F11 任意 3D 场景抓拍 · 默认开启）。", CONFIG_DIR),
-            std::format(L"Captures pre-tonemap HDR textures into {}/hdr_photos on Live & 3D Photography shutters (live · F11 manual capture · default On).", CONFIG_DIR),
+            std::format(L"Live 拍照或 3D 摄影按下快门时，同步截取后处理前的高动态范围纹理保存至 {}/hdr_photos（实时生效 · 默认关闭）。", CONFIG_DIR),
+            std::format(L"Captures pre-tonemap HDR textures into {}/hdr_photos on Live & 3D Photography shutters (live · default Off).", CONFIG_DIR),
             {},
         },
         {
