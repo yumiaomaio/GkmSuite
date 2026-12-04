@@ -1,7 +1,6 @@
 #pragma once
 
-// Fallback keeps standalone builds (e.g. tools/demo/ui_preview) working when
-// GKMHOOK_VERSION is not defined by CMake.
+// Fallback keeps standalone builds working when GKMHOOK_VERSION is not defined by CMake.
 #ifndef GKMHOOK_VERSION
 #define GKMHOOK_VERSION 2026.11.30
 #endif

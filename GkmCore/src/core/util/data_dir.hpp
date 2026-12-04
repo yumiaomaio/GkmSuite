@@ -1,7 +1,6 @@
 #pragma once
 
-// Fallback keeps standalone builds (e.g. tools/demo/ui_preview) working when
-// GKMHOOK_DATA_DIR_NAME is not defined by CMake.
+// Fallback keeps standalone builds working when GKMHOOK_DATA_DIR_NAME is not defined by CMake.
 #ifndef GKMHOOK_DATA_DIR_NAME
 #define GKMHOOK_DATA_DIR_NAME _GkmSuite
 #endif

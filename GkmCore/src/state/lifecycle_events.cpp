@@ -127,14 +127,14 @@ AutoHookMethod _regUIManagerToggleHorizontalVideoMode{
 
 // Campus.ADV.ADVEngine.OnPlay
 void AdvEngine_OnPlay_Hook(void* self, const MethodInfo* method) {
-    log_write<kLog>(L"[events] ADVEngine.OnPlay\n");
+    log_write<kLog && kVerboseLog>(L"[events] ADVEngine.OnPlay\n");
     AdvEngine_OnPlay_Orig(self, method);
     LifecycleState::EnterAdv(nullptr, false, L"ADVEngine.OnPlay");
 }
 
 // Campus.Common.VerticalAdvPresenter.OnPlay
 void VerticalAdv_OnPlay_Hook(void* self, const MethodInfo* method) {
-    log_write<kLog>(L"[events] VerticalAdv.OnPlay\n");
+    log_write<kLog && kVerboseLog>(L"[events] VerticalAdv.OnPlay\n");
     VerticalAdv_OnPlay_Orig(self, method);
     LifecycleState::EnterAdv(nullptr, false, L"VerticalAdvPresenter.OnPlay");
 }
@@ -145,7 +145,7 @@ void AdvPresenterBase_Play_Hook(void* self, const MethodInfo* method) {
 
     il2cpp::Class* objKlass = il2cpp::ObjectClass(self);
     bool isHorizontal = (objKlass && (objKlass == _clsHorz.klass || objKlass == _clsSimpleHorz.klass));
-    log_write<kLog>(
+    log_write<kLog && kVerboseLog>(
         L"[events] AdvPresenterBase.Play() class={:p} isHorizontal={}\n", static_cast<const void*>(objKlass),
         static_cast<int>(isHorizontal)
     );
@@ -160,11 +160,11 @@ void AdvPresenterBase_Stop_Hook(void* self, const MethodInfo* method) {
     const auto baseOwnerSession = LifecycleState::GetAdvPresenterSession();
     const auto activeSession = LifecycleState::GetAdvSession();
     if (!baseOwner) {
-        log_write<kLog>(L"[events] Stop ignored: no Base owner self={:p} session={}\n", self, activeSession);
+        log_write<kLog && kVerboseLog>(L"[events] Stop ignored: no Base owner self={:p} session={}\n", self, activeSession);
         return;
     }
     if (self != baseOwner || baseOwnerSession != activeSession) {
-        log_write<kLog>(
+        log_write<kLog && kVerboseLog>(
             L"[events] Stop ignored: stale presenter self={:p} baseOwner={:p} ownerSession={} session={}\n", self,
             baseOwner, baseOwnerSession, activeSession
         );
@@ -175,10 +175,10 @@ void AdvPresenterBase_Stop_Hook(void* self, const MethodInfo* method) {
 
 // Campus.Common.AdvPresenterBaseExtensions.OnEndAsync
 void* AdvPresenterBaseExt_OnEndAsync_Hook(void* advPresenter, void* cancellationToken, const MethodInfo* method) {
-    log_write<kLog>(L"[events] AdvPresenterBaseExt.OnEndAsync()\n");
+    log_write<kLog && kVerboseLog>(L"[events] AdvPresenterBaseExt.OnEndAsync()\n");
     void* baseOwner = LifecycleState::GetAdvPresenter();
     if (baseOwner && advPresenter != baseOwner) {
-        log_write<kLog>(L"[events] OnEndAsync ignored: stale presenter\n");
+        log_write<kLog && kVerboseLog>(L"[events] OnEndAsync ignored: stale presenter\n");
         return AdvPresenterBaseExt_OnEndAsync_Orig(advPresenter, cancellationToken, method);
     }
     LifecycleState::ExitAdv(advPresenter);

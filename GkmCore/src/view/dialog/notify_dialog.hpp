@@ -19,5 +19,6 @@ void ShowConfirm(
 
 void Hide();
 bool IsVisible();
+void Shutdown(bool isProcessTerminate);
 
 } // namespace NotifyDialog

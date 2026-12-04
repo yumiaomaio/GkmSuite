@@ -18,6 +18,7 @@
 #include "core/util/lang.hpp"
 #include "core/util/log.hpp"
 #include "core/util/platform.hpp"
+#include "core/util/startup_probe.hpp"
 #include "il2cpp/api.hpp"
 #include "il2cpp/resolve.hpp"
 #include "view/dialog/notify_dialog.hpp"
@@ -182,6 +183,7 @@ HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dw
         !(dwFlags & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE))) {
         if (mod == GetModuleHandleW(L"GameAssembly.dll")) {
             TryPreallocateGameAssembly(mod);
+            StartupProbe::Arm(mod);
         }
     }
     return mod;
@@ -266,6 +268,9 @@ LONG_PTR WINAPI SetWindowLongPtrW_Hook(HWND hWnd, int nIndex, LONG_PTR dwNewLong
     if (!IsCallerModule(reinterpret_cast<void*>(dwNewLong), L"GameAssembly.dll")) {
         return SetWindowLongPtrW_Orig(hWnd, nIndex, dwNewLong);
     }
+    if (!StartupProbe::TryClaimWindowAttach()) {
+        return SetWindowLongPtrW_Orig(hWnd, nIndex, dwNewLong);
+    }
 
     const LONG_PTR prev = SetWindowLongPtrW_Orig(hWnd, nIndex, reinterpret_cast<LONG_PTR>(GameWndProcHook));
     if (reinterpret_cast<WNDPROC>(prev) != GameWndProcHook) {
@@ -323,6 +328,8 @@ void HookEngine::Init() {
 }
 
 void HookEngine::Shutdown(bool isProcessTerminate) {
+    StartupProbe::Shutdown(isProcessTerminate);
+    NotifyDialog::Shutdown(isProcessTerminate);
     ShutdownRequested.publish(isProcessTerminate);
 }
 

@@ -133,8 +133,11 @@ inline bool WriteUltraHdrJpeg(const std::filesystem::path& outPath, int width, i
 
     if (options.verify && api.is_uhdr_image) {
         const bool valid = api.is_uhdr_image(stream->data, static_cast<int>(stream->data_sz)) != 0;
-        log_write<kLog>(L"[hdr_photo] Ultra HDR stream check: {} ({} bytes)\n",
-                        valid ? L"ok" : L"not recognised", stream->data_sz);
+        if (!valid) {
+            log_write<kLog>(L"[hdr_photo] Ultra HDR stream check: not recognised ({} bytes)\n", stream->data_sz);
+        } else {
+            log_write<kLog && kVerboseLog>(L"[hdr_photo] Ultra HDR stream check: ok ({} bytes)\n", stream->data_sz);
+        }
     }
 
     return WriteBytesToFile(outPath, stream->data, stream->data_sz);

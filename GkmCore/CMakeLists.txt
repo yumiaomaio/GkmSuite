@@ -58,6 +58,7 @@ set(HOOK_SOURCES
     src/core/bootstrap.cpp
     src/core/hook_installer.cpp
     src/core/hook_engine.cpp
+    src/core/util/startup_probe.cpp
     src/core/util/version.cpp
     # IL2CPP
     src/il2cpp/api.cpp

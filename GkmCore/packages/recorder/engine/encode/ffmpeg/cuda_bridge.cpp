@@ -4,7 +4,7 @@
  *
  * Key Mechanisms:
  * - Enumerates CUDA ordinals via cuDeviceGetCount to match the D3D11 adapter LUID on hybrid GPUs.
- * - Registers D3D11 planes read-only and batches map/2D-async-copy/unmap across all three planes on FFmpeg's stream.
+ * - Registers D3D11 planes and batches map/2D-async-copy/unmap across all three planes on FFmpeg's stream.
  * - Uses an internal RAII context push/pop guard checking CUresult and validates frame plane strides.
  */
 #include "recorder/engine/encode/ffmpeg/cuda_bridge.hpp"
@@ -64,7 +64,7 @@ struct CUDA_MEMCPY2D {
 
 constexpr int CU_MEMORYTYPE_DEVICE = 2;
 constexpr int CU_MEMORYTYPE_ARRAY = 3;
-constexpr unsigned CU_GRAPHICS_REGISTER_FLAGS_READ_ONLY = 1u;
+constexpr unsigned CU_GRAPHICS_REGISTER_FLAGS_NONE = 0u;
 constexpr int CUDA_SUCCESS = 0;
 
 // ==================== Internal State ====================
@@ -331,9 +331,10 @@ PlaneCopier::Create(void* yTexture, void* uTexture, void* vTexture, int width, i
             for (int i = 0; i < 3; ++i) {
                 auto* texture = static_cast<ID3D11Texture2D*>(textures[i]);
                 CUgraphicsResource resource = nullptr;
-                if (cuGraphicsD3D11RegisterResource(&resource, texture, CU_GRAPHICS_REGISTER_FLAGS_READ_ONLY) !=
-                    CUDA_SUCCESS) {
-                    log_write<kLog>(L"[record] cuda: registering plane {} failed\n", i);
+                const CUresult regResult =
+                    cuGraphicsD3D11RegisterResource(&resource, texture, CU_GRAPHICS_REGISTER_FLAGS_NONE);
+                if (regResult != CUDA_SUCCESS) {
+                    log_write<kLog>(L"[record] cuda: registering plane {} failed ({})\n", i, regResult);
                     ok = false;
                     break;
                 }
@@ -351,7 +352,7 @@ PlaneCopier::Create(void* yTexture, void* uTexture, void* vTexture, int width, i
 
 PlaneCopier::~PlaneCopier() {
     ScopedCudaContext ctxGuard;
-    for (auto*& resource: resources_) {
+    for (auto*& resource : resources_) {
         if (resource) {
             if (ctxGuard.ok()) {
                 cuGraphicsUnregisterResource(static_cast<CUgraphicsResource>(resource));
@@ -385,12 +386,19 @@ bool PlaneCopier::CopyTo(AVFrame* frame) const {
     CUstream stream = cudaStream.load(std::memory_order_acquire);
     const bool useAsync = (stream != nullptr && cuMemcpy2DAsync != nullptr);
     CUstream activeStream = useAsync ? stream : nullptr;
-    if (cuGraphicsMapResources(3, res, activeStream) != CUDA_SUCCESS) return false;
+    if (const CUresult mapResult = cuGraphicsMapResources(3, res, activeStream); mapResult != CUDA_SUCCESS) {
+        log_write<kLog>(L"[record] cuda: cuGraphicsMapResources failed ({})\n", mapResult);
+        return false;
+    }
 
     bool ok = true;
     for (int i = 0; i < 3; ++i) {
         CUarray array = nullptr;
-        if (cuGraphicsSubResourceGetMappedArray(&array, res[i], 0, 0) != CUDA_SUCCESS || !array) {
+        const CUresult arrayResult = cuGraphicsSubResourceGetMappedArray(&array, res[i], 0, 0);
+        if (arrayResult != CUDA_SUCCESS || !array) {
+            log_write<kLog>(
+                L"[record] cuda: cuGraphicsSubResourceGetMappedArray plane {} failed ({})\n", i, arrayResult
+            );
             ok = false;
             break;
         }
@@ -404,11 +412,14 @@ bool PlaneCopier::CopyTo(AVFrame* frame) const {
         copy.Height = static_cast<size_t>(height_);
         const CUresult copyResult = useAsync ? cuMemcpy2DAsync(&copy, activeStream) : cuMemcpy2D(&copy);
         if (copyResult != CUDA_SUCCESS) {
+            log_write<kLog>(L"[record] cuda: 2D copy plane {} failed ({})\n", i, copyResult);
             ok = false;
             break;
         }
     }
-    cuGraphicsUnmapResources(3, res, activeStream);
+    if (const CUresult unmapResult = cuGraphicsUnmapResources(3, res, activeStream); unmapResult != CUDA_SUCCESS) {
+        log_write<kLog>(L"[record] cuda: cuGraphicsUnmapResources failed ({})\n", unmapResult);
+    }
     return ok;
 }
 

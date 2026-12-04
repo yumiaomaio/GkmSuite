@@ -212,7 +212,7 @@ void LogResolutionIfChanged(
         .absoluteShortEdge = absoluteShortEdge,
         .src = policy.srcName,
     };
-    log_write<kLog>(
+    log_write<kLog && kVerboseLog>(
         L"[vlsrp] GetLimitedResolution: ss={:.2f} (scale={:.2f}x) abs={} src={} expand={} nativeAspect={:.4f} -> "
         L"{}x{}\n",
         policy.supersampleRatio, scale, absoluteShortEdge, policy.srcName, static_cast<int>(policy.shouldExpand),

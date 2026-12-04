@@ -78,7 +78,7 @@ float ComputeOverriddenAspect(void* self, float origAspect, float targetAspect) 
         unity::GetName(self) == L"Game3DManager" && std::abs(origAspect - targetAspect) > 0.01f) {
         StoreAspect(self, origAspect);
         _fnSetAspect(self, targetAspect, nullptr);
-        log_write<kLog>(L"[cam] get_aspect override: {:.4f}->{:.4f}\n", origAspect, targetAspect);
+        log_write<kLog && kVerboseLog>(L"[cam] get_aspect override: {:.4f}->{:.4f}\n", origAspect, targetAspect);
         return targetAspect;
     }
     return origAspect;
@@ -155,7 +155,7 @@ void SafeRestoreCam(void* camera) {
     if (!camera) return;
 
     CallResetAspectSeh(camera);
-    log_write<kLog>(L"[cam] restore cam={:p} name='{}' reset to default\n", camera, unity::GetName(camera));
+    log_write<kLog && kVerboseLog>(L"[cam] restore cam={:p} name='{}' reset to default\n", camera, unity::GetName(camera));
 }
 
 } // namespace
@@ -179,7 +179,7 @@ void ApplyAspect() {
         if (unity::GetName(camera) == L"Game3DManager") {
             StoreAspect(camera, ReadAspectSeh(Camera_GetAspect_Orig, camera));
             _fnSetAspect(camera, targetAspect, nullptr);
-            log_write<kLog>(L"[cam] ApplyAspect override: ->{:.4f}\n", targetAspect);
+            log_write<kLog && kVerboseLog>(L"[cam] ApplyAspect override: ->{:.4f}\n", targetAspect);
         }
     }
 }

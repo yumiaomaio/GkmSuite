@@ -1,6 +1,6 @@
 /**
  * @file capture.cpp
- * @brief Live track extraction from the music bundle stream.
+ * @brief Live track extraction from the music bundle stream and optional WAV decoding.
  *
  * Key Mechanisms:
  * - Load-time identity: the Octo loader reports each bundle name, and Live tracks arrive as
@@ -8,8 +8,10 @@
  *   and every singer has its own bundle.
  * - Stream rebuild: `AssetBundle.LoadFromStreamAsync` receives a seekable MaskedHeaderStream;
  *   it is read to the end and rewound, then unpacked via `LiveAudio::FsbUnpack`.
- * - Container hand-off: validated FSB5 containers are cached until Ctrl+Alt+A writes the
- *   tracks captured since the previous dump.
+ * - Container hand-off: validated FSB5 containers are cached until Ctrl+Alt+A writes `.fsb`
+ *   files; if `_GkmSuite/vgmstream/vgmstream-cli.exe` is present, a background worker spawns
+ *   it out-of-process to emit 48kHz Stereo 32-bit Float `.wav` without loading extra codecs
+ *   into the game process.
  */
 
 #include "features/live_audio/capture.hpp"
@@ -27,13 +29,17 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -54,6 +60,9 @@ constexpr int64_t kMaxBundleBytes = static_cast<int64_t>(64) << 20;
 constexpr size_t kMaxCapturedTracks = 8;
 constexpr size_t kMaxContainersPerBundle = 4;
 constexpr size_t kStringPeekChars = 96;
+constexpr size_t kMaxCliLogBytes = 2048;
+constexpr uintmax_t kMinWavBytes = 44;
+constexpr DWORD kVgmstreamTimeoutMs = 60000;
 
 struct StringPeek {
     int length = -1;
@@ -67,6 +76,29 @@ struct CapturedTrack {
     uint32_t channels = 0;
     uint32_t sampleRate = 0;
     bool dirty = true;
+};
+
+struct DecodeBatch {
+    fs::path cliPath;
+    std::vector<fs::path> fsbPaths;
+};
+
+struct UniqueHandle {
+    HANDLE handle = nullptr;
+
+    UniqueHandle() = default;
+    explicit UniqueHandle(HANDLE h) : handle(h) {}
+    ~UniqueHandle() { Reset(); }
+
+    UniqueHandle(const UniqueHandle&) = delete;
+    UniqueHandle& operator=(const UniqueHandle&) = delete;
+
+    void Reset() {
+        if (handle && handle != INVALID_HANDLE_VALUE) {
+            CloseHandle(handle);
+        }
+        handle = nullptr;
+    }
 };
 
 // ==================== IL2CPP Metadata Reflection ====================
@@ -88,6 +120,12 @@ std::mutex stateMutex;
 std::wstring pendingBundle; // bundle name reported by the Octo loader, consumed once
 bool pendingIsMusic = false;
 std::vector<CapturedTrack> tracks;
+
+std::mutex decodeMutex;
+std::condition_variable decodeCv;
+std::deque<DecodeBatch> decodeQueue;
+bool decodeWorkerStop = false;
+std::thread decodeWorker;
 
 // ==================== Hook Declarations & Orig ====================
 
@@ -279,6 +317,192 @@ void* AssetBundle_LoadFromStreamAsync_Hook(void* stream, const MethodInfo* metho
     return AssetBundle_LoadFromStreamAsync_Orig(stream, method);
 }
 
+// -------------------- WAV Decode Worker --------------------
+
+void ShowAudioToast(
+    std::wstring_view msgZh, std::wstring_view msgEn, GlobalToast::Tone tone = GlobalToast::Tone::Warning,
+    uint32_t durationMs = 1800
+) {
+    GlobalToast::ShowWithTag(L"AUDIO", Lang::IsChinese() ? msgZh : msgEn, tone, durationMs);
+}
+
+fs::path FindVgmstreamCli() {
+    const fs::path baseDir = fs::path(DllDir());
+    if (baseDir.empty()) return {};
+
+    const fs::path candidates[] = {
+        baseDir / CONFIG_DIR / L"vgmstream" / L"vgmstream-cli.exe",
+        baseDir / L"vgmstream" / L"vgmstream-cli.exe",
+    };
+    std::error_code ec;
+    for (const fs::path& candidate : candidates) {
+        if (fs::is_regular_file(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+bool IsDecodeStopping() {
+    std::scoped_lock lock(decodeMutex);
+    return decodeWorkerStop;
+}
+
+bool DecodeFsbWithCli(const fs::path& cliPath, const fs::path& fsbPath, const fs::path& wavPath) {
+    SECURITY_ATTRIBUTES sa{
+        .nLength = sizeof(sa),
+        .bInheritHandle = TRUE,
+    };
+    HANDLE rawReadPipe = nullptr;
+    HANDLE rawWritePipe = nullptr;
+    if (!CreatePipe(&rawReadPipe, &rawWritePipe, &sa, 0)) {
+        log_write<kLog>(L"[live_audio] CreatePipe failed (err={})\n", GetLastError());
+        return false;
+    }
+    UniqueHandle readPipe(rawReadPipe);
+    UniqueHandle writePipe(rawWritePipe);
+    SetHandleInformation(readPipe.handle, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si{
+        .cb = sizeof(si),
+        .dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES,
+        .wShowWindow = SW_HIDE,
+        .hStdOutput = writePipe.handle,
+        .hStdError = writePipe.handle,
+    };
+    PROCESS_INFORMATION pi{};
+
+    std::wstring cmdLine =
+        std::format(L"\"{}\" -W 4 -i -o \"{}\" \"{}\"", cliPath.wstring(), wavPath.wstring(), fsbPath.wstring());
+    const std::wstring workDir = cliPath.parent_path().wstring();
+
+    if (!CreateProcessW(
+            cliPath.c_str(), cmdLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+            workDir.empty() ? nullptr : workDir.c_str(), &si, &pi
+        )) {
+        log_write<kLog>(L"[live_audio] CreateProcessW failed for {} (err={})\n", cliPath.wstring(), GetLastError());
+        return false;
+    }
+
+    UniqueHandle procHandle(pi.hProcess);
+    UniqueHandle threadHandle(pi.hThread);
+    // Close parent's write handle immediately so ReadFile observes EOF on child exit.
+    writePipe.Reset();
+
+    std::string cliOutput;
+    char buf[512];
+    DWORD bytesRead = 0;
+    while (ReadFile(readPipe.handle, buf, sizeof(buf), &bytesRead, nullptr) && bytesRead > 0) {
+        if (cliOutput.size() < kMaxCliLogBytes) {
+            const size_t take = std::min<size_t>(bytesRead, kMaxCliLogBytes - cliOutput.size());
+            cliOutput.append(buf, take);
+        }
+    }
+
+    const DWORD waitResult = WaitForSingleObject(procHandle.handle, kVgmstreamTimeoutMs);
+    if (waitResult != WAIT_OBJECT_0) {
+        TerminateProcess(procHandle.handle, 1);
+        std::error_code ec;
+        fs::remove(wavPath, ec);
+        log_write<kLog>(L"[live_audio] vgmstream-cli timed out decoding {}\n", fsbPath.wstring());
+        return false;
+    }
+
+    DWORD exitCode = 1;
+    GetExitCodeProcess(procHandle.handle, &exitCode);
+
+    std::error_code ec;
+    const uintmax_t wavSize = fs::is_regular_file(wavPath, ec) ? fs::file_size(wavPath, ec) : 0;
+    if (exitCode != 0 || wavSize <= kMinWavBytes) {
+        fs::remove(wavPath, ec);
+        log_write<kLog>(
+            L"[live_audio] vgmstream-cli failed (code={}, wavSize={}) for {}: {}\n", exitCode, wavSize,
+            fsbPath.wstring(), utf8_to_wstr(cliOutput)
+        );
+        return false;
+    }
+
+    log_write<kLog>(
+        L"[live_audio] Decoded {} ({:.2f} MB)\n", wavPath.wstring(), static_cast<double>(wavSize) / (1024.0 * 1024.0)
+    );
+    return true;
+}
+
+void RunDecodeBatch(const DecodeBatch& batch) {
+    int decodedCount = 0;
+    int failedCount = 0;
+
+    for (const fs::path& fsbPath : batch.fsbPaths) {
+        if (IsDecodeStopping()) return;
+
+        fs::path wavPath = fsbPath;
+        wavPath.replace_extension(L".wav");
+        if (DecodeFsbWithCli(batch.cliPath, fsbPath, wavPath)) {
+            ++decodedCount;
+        } else {
+            ++failedCount;
+        }
+    }
+
+    if (IsDecodeStopping()) return;
+
+    if (decodedCount > 0 && failedCount == 0) {
+        ShowAudioToast(
+            std::format(L"已导出 {} 条音轨 (.fsb + .wav)", decodedCount),
+            std::format(L"Exported {} track(s) (.fsb + .wav)", decodedCount), GlobalToast::Tone::Success
+        );
+    } else if (decodedCount > 0) {
+        ShowAudioToast(
+            std::format(L"已导出 .fsb（{} 条 .wav 成功，{} 条失败）", decodedCount, failedCount),
+            std::format(L"Exported .fsb ({} .wav ok, {} failed)", decodedCount, failedCount),
+            GlobalToast::Tone::Warning, 2400
+        );
+    } else if (failedCount > 0) {
+        ShowAudioToast(
+            L"已导出 .fsb（.wav 转码失败，请查看日志）", L"Exported .fsb (.wav decode failed; check log)",
+            GlobalToast::Tone::Warning, 2400
+        );
+    }
+}
+
+void DecodeWorkerLoop() {
+    for (;;) {
+        DecodeBatch batch;
+        {
+            std::unique_lock lock(decodeMutex);
+            decodeCv.wait(lock, [] { return decodeWorkerStop || !decodeQueue.empty(); });
+            if (decodeWorkerStop) return;
+            batch = std::move(decodeQueue.front());
+            decodeQueue.pop_front();
+        }
+        RunDecodeBatch(batch);
+    }
+}
+
+void EnqueueDecodeBatch(DecodeBatch&& batch) {
+    std::scoped_lock lock(decodeMutex);
+    if (decodeWorkerStop) return;
+    if (!decodeWorker.joinable()) {
+        decodeWorker = std::thread(DecodeWorkerLoop);
+    }
+    decodeQueue.push_back(std::move(batch));
+    decodeCv.notify_one();
+}
+
+void StopDecodeWorker() {
+    std::thread workerToJoin;
+    {
+        std::scoped_lock lock(decodeMutex);
+        decodeWorkerStop = true;
+        decodeQueue.clear();
+        workerToJoin = std::move(decodeWorker);
+    }
+    decodeCv.notify_all();
+    if (workerToJoin.joinable()) {
+        workerToJoin.join();
+    }
+}
+
 // -------------------- Subscriptions --------------------
 
 AutoInit _subCtrlAltA{[] {
@@ -297,85 +521,116 @@ AutoInit _subCtrlAltA{[] {
         }
     });
 
+    HookEngine::ShutdownRequested.subscribe([](bool isProcessTerminate) {
+        if (isProcessTerminate) {
+            std::scoped_lock lock(decodeMutex);
+            decodeWorkerStop = true;
+            decodeQueue.clear();
+            if (decodeWorker.joinable()) {
+                decodeWorker.detach();
+            }
+            return;
+        }
+        StopDecodeWorker();
+    });
+
     log_write<kLog>(L"[live_audio] Music bundle capture armed\n");
 }};
 
 } // namespace
 
-// -------------------- Audio Export Toast --------------------
-
-void ShowAudioToast(
-    std::wstring_view msgZh, std::wstring_view msgEn, GlobalToast::Tone tone = GlobalToast::Tone::Warning,
-    uint32_t durationMs = 1800
-) {
-    GlobalToast::ShowWithTag(L"AUDIO", Lang::IsChinese() ? msgZh : msgEn, tone, durationMs);
-}
-
 // ==================== Public API ====================
 
 bool DumpCapturedTracks() {
-    const std::scoped_lock lock(stateMutex);
-
-    if (tracks.empty()) {
-        log_write<kLog>(L"[live_audio] No music bundle captured yet; enter a Live first\n");
-        ShowAudioToast(L"暂无可导出音轨，请先进入 Live", L"No audio captured yet; enter a Live first");
-        return false;
-    }
-
     int pending = 0;
-    for (const auto& track : tracks) {
-        if (track.dirty) ++pending;
+    std::vector<fs::path> writtenFsbPaths;
+
+    {
+        const std::scoped_lock lock(stateMutex);
+
+        if (tracks.empty()) {
+            log_write<kLog>(L"[live_audio] No music bundle captured yet; enter a Live first\n");
+            ShowAudioToast(L"暂无可导出音轨，请先进入 Live", L"No audio captured yet; enter a Live first");
+            return false;
+        }
+
+        for (const auto& track : tracks) {
+            if (track.dirty) ++pending;
+        }
+        if (pending == 0) {
+            log_write<kLog>(L"[live_audio] Nothing new since the last dump ({} cached track(s))\n", tracks.size());
+            ShowAudioToast(L"本场音轨此前已导出", L"Tracks already exported", GlobalToast::Tone::Neutral);
+            return false;
+        }
+
+        const fs::path dir = fs::path(DllDir()) / CONFIG_DIR / L"live_audio";
+        std::error_code errorCode;
+        fs::create_directories(dir, errorCode);
+
+        for (auto& track : tracks) {
+            if (!track.dirty) continue;
+
+            const fs::path path = dir / (track.name + L".fsb");
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                log_write<kLog>(L"[live_audio] Failed to open {}\n", path.wstring());
+                continue;
+            }
+            out.write(
+                reinterpret_cast<const char*>(track.container.data()),
+                static_cast<std::streamsize>(track.container.size())
+            );
+            if (!out) {
+                log_write<kLog>(L"[live_audio] Failed to write {}\n", path.wstring());
+                continue;
+            }
+            track.dirty = false;
+            writtenFsbPaths.push_back(path);
+            log_write<kLog>(
+                L"[live_audio] Dumped {} ({:.2f} MB)\n", path.wstring(),
+                static_cast<double>(track.container.size()) / (1024.0 * 1024.0)
+            );
+
+            track.container.clear();
+            track.container.shrink_to_fit();
+        }
     }
-    if (pending == 0) {
-        log_write<kLog>(L"[live_audio] Nothing new since the last dump ({} cached track(s))\n", tracks.size());
-        ShowAudioToast(L"本场音轨此前已导出", L"Tracks already exported", GlobalToast::Tone::Neutral);
+
+    if (writtenFsbPaths.empty()) {
+        log_write<kLog>(L"[live_audio] Wrote 0/{} new track(s)\n", pending);
+        ShowAudioToast(L"音轨文件写入失败", L"Failed to write audio track(s)");
         return false;
     }
 
-    const fs::path dir = fs::path(DllDir()) / CONFIG_DIR;
-    std::error_code errorCode;
-    fs::create_directories(dir, errorCode);
-
-    int written = 0;
-    for (auto& track : tracks) {
-        if (!track.dirty) continue;
-
-        const fs::path path = dir / (track.name + L".fsb");
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            log_write<kLog>(L"[live_audio] Failed to open {}\n", path.wstring());
-            continue;
-        }
-        out.write(
-            reinterpret_cast<const char*>(track.container.data()), static_cast<std::streamsize>(track.container.size())
-        );
-        if (!out) {
-            log_write<kLog>(L"[live_audio] Failed to write {}\n", path.wstring());
-            continue;
-        }
-        track.dirty = false;
-        ++written;
+    const size_t written = writtenFsbPaths.size();
+    fs::path cliPath = FindVgmstreamCli();
+    if (!cliPath.empty()) {
         log_write<kLog>(
-            L"[live_audio] Dumped {} ({:.2f} MB)\n", path.wstring(),
-            static_cast<double>(track.container.size()) / (1024.0 * 1024.0)
+            L"[live_audio] Wrote {}/{} .fsb track(s); queueing WAV decode via '{}'\n", written, pending,
+            cliPath.wstring()
         );
-
-        track.container.clear();
-        track.container.shrink_to_fit();
-    }
-
-    log_write<kLog>(
-        L"[live_audio] Wrote {}/{} new track(s); convert with `python tools/convert_fsb.py`\n", written, pending
-    );
-    if (written > 0) {
         ShowAudioToast(
-            std::format(L"已导出 {} 条音轨 (.fsb)", written), std::format(L"Exported {} track(s) (.fsb)", written),
-            GlobalToast::Tone::Success
+            std::format(L"已导出 {} 条 .fsb，正在转码 .wav...", written),
+            std::format(L"Exported {} .fsb, decoding .wav...", written), GlobalToast::Tone::Neutral, 2400
+        );
+        EnqueueDecodeBatch(
+            DecodeBatch{
+                .cliPath = std::move(cliPath),
+                .fsbPaths = std::move(writtenFsbPaths),
+            }
         );
         return true;
     }
-    ShowAudioToast(L"音轨文件写入失败", L"Failed to write audio track(s)");
-    return false;
+
+    log_write<kLog>(
+        L"[live_audio] Wrote {}/{} .fsb track(s); vgmstream-cli.exe not found, convert via `convert_fsb.py`\n", written,
+        pending
+    );
+    ShowAudioToast(
+        std::format(L"已导出 {} 条音轨 (.fsb)", written), std::format(L"Exported {} track(s) (.fsb)", written),
+        GlobalToast::Tone::Success
+    );
+    return true;
 }
 
 } // namespace LiveAudio
