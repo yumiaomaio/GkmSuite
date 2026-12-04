@@ -12,11 +12,13 @@
    ├── guide.html               # 交互式 3D 使用与操控指南（来自 GuideWeb/dist-guide/guide.html）
    ├── ▓▒░COVENANT░▒▓.md
    ├── version.dll.bak          # 备选代理 DLL（若 winmm.dll 冲突可移至游戏根目录改回 version.dll）
-   └── libultrahdr/
-       └── uhdr.dll             # Ultra HDR JPEG 编码库
+   ├── libultrahdr/
+   │   └── uhdr.dll             # Ultra HDR JPEG 编码库
+   └── skills/
+       └── hdr-photo-skill/     # HDR 原片抓拍与 Ultra HDR 探测/缩放指南及 AI Skill（SKILL.md / USER_GUIDE.md / uhdr_cli.py）
    ```
 
-2. **`GkmSuite-<version>-ffmpeg.zip`**（完整版，附带 Live 录制所需的 FFmpeg 9.1 运行时）
+2. **`GkmSuite-<version>-ffmpeg.7z`**（完整版，LZMA2 `.7z` 压缩，附带 Live 录制所需的 FFmpeg 9.1 运行时、CLI 工具、`vgmstream-cli` 及 AI Skill）
    ```text
    winmm.dll
    _GkmSuite/
@@ -26,11 +28,24 @@
    ├── version.dll.bak
    ├── libultrahdr/
    │   └── uhdr.dll
+   ├── skills/
+   │   ├── recorder-skill/      # 面向 AI Agent 的录制 Skill（SKILL.md / references/ / scripts/）
+   │   └── hdr-photo-skill/     # HDR 原片抓拍与 Ultra HDR 探测/缩放指南及 AI Skill
+   ├── vgmstream/
+   │   ├── COPYING              # vgmstream 开源许可
+   │   ├── README.md            # vgmstream r2117 版本与用法说明
+   │   ├── vgmstream-cli.exe    # .fsb -> .wav 独立解码器（免 pip install pyvgmstream）
+   │   └── *.dll                # vgmstream 配套解码库
    └── ffmpeg/
+       ├── LICENSE              # FFmpeg GPL v3 许可文本
+       ├── ffmpeg.exe
+       ├── ffprobe.exe
        ├── avcodec-63.dll
+       ├── avdevice-63.dll
+       ├── avfilter-12.dll
        ├── avformat-63.dll
        ├── avutil-61.dll
-       ├── swresample-7.dll     # avcodec-63.dll 的直接依赖
+       ├── swresample-7.dll     # avcodec-63.dll / CLI 依赖
        └── swscale-10.dll
    ```
 
@@ -52,5 +67,5 @@ python packaging\pack.py --lite-only
 python packaging\pack.py --skip-build
 
 # 手动指定依赖路径
-python packaging\pack.py --uhdr-dll <path\to\uhdr.dll> --ffmpeg-dir <path\to\ffmpeg\bin> --guide-html <path\to\guide.html>
+python packaging\pack.py --uhdr-dll <path\to\uhdr.dll> --ffmpeg-dir <path\to\ffmpeg\bin> --vgmstream-dir <path\to\vgmstream> --7z <path\to\7z.exe> --guide-html <path\to\guide.html>
 ```

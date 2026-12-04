@@ -13,6 +13,7 @@ x64/
 *.exe
 *.log
 *.zip
+*.7z
 *.dll
 
 # IDE & local tooling

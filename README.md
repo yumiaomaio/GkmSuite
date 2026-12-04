@@ -6,13 +6,13 @@
 
 前往 [Releases](https://github.com/yumiaomaio/GkmSuite/releases) 下载发布压缩包，**将压缩包内容整个解压到游戏根目录**（即 `gakumas.exe` 所在目录，包含 `winmm.dll` 与 `_GkmSuite/` 文件夹）即可直接运行。
 
-- 详细操作、快捷键、配置说明与常见问题请查阅：[用户使用指南 (USER_GUIDE.md)](USER_GUIDE.md)
+- 详细操作、快捷键、配置说明与常见问题请查阅：[用户使用指南 (USER_GUIDE.md)](GkmCore/packages/Skills/USER_GUIDE.md)
 
 ## 仓库结构
 
 - `GkmCore/`：核心工程源码（C++23 / CMake）
 - `packaging/`：Release 打包脚本与 `_GkmSuite/` 运行时目录打包工程（详见 [packaging/README.md](packaging/README.md)）
-- `USER_GUIDE.md`：用户安装与操作手册
+- `GkmCore/packages/Skills/USER_GUIDE.md`：用户安装与操作手册
 
 ## 从源码构建
 
