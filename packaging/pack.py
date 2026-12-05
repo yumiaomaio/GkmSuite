@@ -326,7 +326,7 @@ def main() -> int:
     ffmpeg_dir = None if args.lite_only else find_ffmpeg_dir(repo_root, args.ffmpeg_dir)
     vgmstream_dir = None if args.lite_only else find_vgmstream_dir(repo_root, args.vgmstream_dir)
     seven_z = None if args.lite_only else find_7z_executable(args.seven_z)
-    guide_file = None if args.no_guide else (core_dir / "packages" / "Skills" / "USER_GUIDE.md")
+    guide_file = None if args.no_guide else (repo_root / "doc" / "USER_GUIDE.md")
     if guide_file is not None and not guide_file.is_file():
         raise FileNotFoundError(f"USER_GUIDE.md not found: {guide_file}")
     guide_html = None if args.no_guide else resolve_guide_html(repo_root, args.guide_html, skip_build=args.skip_build)
