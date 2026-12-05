@@ -9,4 +9,3 @@
 
 - `recorder-skill/`：Live 逐帧录制 IPC 控制、编码参数参考、音频导出混流与 HDR10 转 SDR 指引。
 - `hdr-photo-skill/`：HDR 原片抓拍与 `libultrahdr`（`uhdr.dll`）实验性探测/缩放参考工具。
-- `USER_GUIDE.md`：面向最终用户的全局功能与快捷键说明副本（供 AI 理解功能全貌参考）。
