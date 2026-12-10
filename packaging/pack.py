@@ -2,14 +2,15 @@
 """Release packager for GkmSuite.
 
 Builds Release `winmm.dll` and `version.dll` from `GkmCore/` plus the
-standalone interactive `guide.html` from `GuideWeb/`, and creates two
-distribution archives under `packaging/dist/` (plus optional unpacked
-staging directories):
+standalone interactive `interactive-guide.html` and the rendered `使用说明.html` from
+`GuideWeb/`, and creates two distribution archives under `packaging/dist/`
+(plus optional unpacked staging directories):
 
 1. `GkmSuite-<version>.zip` (standard package, without FFmpeg)
    - `winmm.dll`
    - `_GkmSuite/USER_GUIDE.md`
-   - `_GkmSuite/guide.html`
+   - `_GkmSuite/interactive-guide.html`
+   - `_GkmSuite/使用说明.html`
    - `_GkmSuite/▓▒░COVENANT░▒▓.md`
    - `_GkmSuite/version.dll.bak`
    - `_GkmSuite/libultrahdr/uhdr.dll`
@@ -36,6 +37,8 @@ from pathlib import Path
 
 SKILL_DIR_NAME = "recorder-skill"
 HDR_PHOTO_SKILL_DIR_NAME = "hdr-photo-skill"
+GUIDE_HTML_NAME = "interactive-guide.html"
+DOC_HTML_NAME = "使用说明.html"
 
 FFMPEG_REQUIRED_FILES = (
     "avcodec-63.dll",
@@ -180,16 +183,16 @@ def build_binaries(core_dir: Path, build_dir: Path, version: str) -> None:
 def build_guide_html(guide_web_dir: Path) -> Path:
     npm_exe = shutil.which("npm")
     if npm_exe is None:
-        raise RuntimeError("npm not found in PATH; cannot build GuideWeb/dist-guide/guide.html")
+        raise RuntimeError(f"npm not found in PATH; cannot build GuideWeb/dist-guide/{GUIDE_HTML_NAME}")
 
     if not (guide_web_dir / "node_modules").is_dir():
         install_cmd = "ci" if (guide_web_dir / "package-lock.json").is_file() else "install"
         run_cmd([npm_exe, install_cmd], cwd=guide_web_dir)
 
     run_cmd([npm_exe, "run", "build:guide"], cwd=guide_web_dir)
-    built_html = guide_web_dir / "dist-guide" / "guide.html"
+    built_html = guide_web_dir / "dist-guide" / GUIDE_HTML_NAME
     if not built_html.is_file():
-        raise FileNotFoundError(f"Expected built guide.html missing: {built_html}")
+        raise FileNotFoundError(f"Expected built {GUIDE_HTML_NAME} missing: {built_html}")
     return built_html.resolve()
 
 
@@ -197,17 +200,51 @@ def resolve_guide_html(repo_root: Path, explicit: Path | None, *, skip_build: bo
     if explicit is not None:
         resolved = explicit.resolve()
         if not resolved.is_file():
-            raise FileNotFoundError(f"guide.html not found: {resolved}")
+            raise FileNotFoundError(f"{GUIDE_HTML_NAME} not found: {resolved}")
         return resolved
 
     guide_web_dir = repo_root / "GuideWeb"
-    built_html = guide_web_dir / "dist-guide" / "guide.html"
+    built_html = guide_web_dir / "dist-guide" / GUIDE_HTML_NAME
     if not skip_build and (guide_web_dir / "package.json").is_file():
         return build_guide_html(guide_web_dir)
     if built_html.is_file():
         return built_html.resolve()
     raise FileNotFoundError(
-        "GuideWeb/dist-guide/guide.html not found; run without --skip-build, pass --guide-html <path>, or pass --no-guide"
+        f"GuideWeb/dist-guide/{GUIDE_HTML_NAME} not found; run without --skip-build, pass --guide-html <path>, or pass --no-guide"
+    )
+
+
+def build_doc_html(guide_web_dir: Path) -> Path:
+    npm_exe = shutil.which("npm")
+    if npm_exe is None:
+        raise RuntimeError(f"npm not found in PATH; cannot build GuideWeb/dist-doc/{DOC_HTML_NAME}")
+
+    if not (guide_web_dir / "node_modules").is_dir():
+        install_cmd = "ci" if (guide_web_dir / "package-lock.json").is_file() else "install"
+        run_cmd([npm_exe, install_cmd], cwd=guide_web_dir)
+
+    run_cmd([npm_exe, "run", "build:doc"], cwd=guide_web_dir)
+    built_html = guide_web_dir / "dist-doc" / DOC_HTML_NAME
+    if not built_html.is_file():
+        raise FileNotFoundError(f"Expected built doc html missing: {built_html}")
+    return built_html.resolve()
+
+
+def resolve_doc_html(repo_root: Path, explicit: Path | None, *, skip_build: bool) -> Path:
+    if explicit is not None:
+        resolved = explicit.resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(f"doc html not found: {resolved}")
+        return resolved
+
+    guide_web_dir = repo_root / "GuideWeb"
+    built_html = guide_web_dir / "dist-doc" / DOC_HTML_NAME
+    if not skip_build and (guide_web_dir / "package.json").is_file():
+        return build_doc_html(guide_web_dir)
+    if built_html.is_file():
+        return built_html.resolve()
+    raise FileNotFoundError(
+        f"GuideWeb/dist-doc/{DOC_HTML_NAME} not found; run without --skip-build, pass --doc-html <path>, or pass --no-guide"
     )
 
 
@@ -219,6 +256,7 @@ def populate_base_stage(
     alt_name: str,
     guide_file: Path | None,
     guide_html: Path | None,
+    doc_html: Path | None,
     covenant_file: Path | None,
 ) -> None:
     if stage_dir.exists():
@@ -233,7 +271,9 @@ def populate_base_stage(
     if guide_file is not None:
         shutil.copy2(guide_file, data_dir / guide_file.name)
     if guide_html is not None:
-        shutil.copy2(guide_html, data_dir / "guide.html")
+        shutil.copy2(guide_html, data_dir / GUIDE_HTML_NAME)
+    if doc_html is not None:
+        shutil.copy2(doc_html, data_dir / DOC_HTML_NAME)
     if covenant_file is not None:
         shutil.copy2(covenant_file, data_dir / covenant_file.name)
 
@@ -309,11 +349,12 @@ def main() -> int:
     parser.add_argument("--ffmpeg-dir", type=Path, default=None, help="Directory containing FFmpeg 9.1 DLLs and CLI")
     parser.add_argument("--vgmstream-dir", type=Path, default=None, help="Directory containing vgmstream-cli.exe and DLLs")
     parser.add_argument("--7z", dest="seven_z", type=Path, default=None, help="Path to 7z.exe (used for -ffmpeg.7z)")
-    parser.add_argument("--guide-html", type=Path, default=None, help="Path to prebuilt guide.html (skips GuideWeb build)")
+    parser.add_argument("--guide-html", type=Path, default=None, help=f"Path to prebuilt {GUIDE_HTML_NAME} (skips GuideWeb build)")
+    parser.add_argument("--doc-html", type=Path, default=None, help=f"Path to prebuilt {DOC_HTML_NAME} (skips GuideWeb build)")
     parser.add_argument("--alt-name", default="version.dll.bak", help="Renamed fallback DLL inside _GkmSuite/")
-    parser.add_argument("--skip-build", action="store_true", help="Reuse existing Release DLLs and guide.html without building")
+    parser.add_argument("--skip-build", action="store_true", help="Reuse existing Release DLLs and prebuilt guide/doc html without building")
     parser.add_argument("--lite-only", action="store_true", help="Only build standard package without FFmpeg")
-    parser.add_argument("--no-guide", action="store_true", help="Do not include USER_GUIDE.md or guide.html in packages")
+    parser.add_argument("--no-guide", action="store_true", help=f"Do not include USER_GUIDE.md, {GUIDE_HTML_NAME} or {DOC_HTML_NAME} in packages")
     parser.add_argument("--no-skill", action="store_true", help="Do not include AI skills inside _GkmSuite/skills/")
     parser.add_argument("--keep-stage", action="store_true", help="Keep unpacked staging directories in out-dir")
     args = parser.parse_args()
@@ -330,6 +371,7 @@ def main() -> int:
     if guide_file is not None and not guide_file.is_file():
         raise FileNotFoundError(f"USER_GUIDE.md not found: {guide_file}")
     guide_html = None if args.no_guide else resolve_guide_html(repo_root, args.guide_html, skip_build=args.skip_build)
+    doc_html = None if args.no_guide else resolve_doc_html(repo_root, args.doc_html, skip_build=args.skip_build)
     covenant_file = repo_root / "▓▒░COVENANT░▒▓.md"
     if not covenant_file.is_file():
         raise FileNotFoundError(f"Covenant file not found: {covenant_file}")
@@ -349,7 +391,7 @@ def main() -> int:
     lite_stage = out_dir / lite_name
     lite_zip = out_dir / f"{lite_name}.zip"
 
-    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html, covenant_file)
+    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html, doc_html, covenant_file)
     if not args.no_skill:
         hdr_photo_skill_src = core_dir / "packages" / "Skills" / "hdr-photo-skill"
         hdr_photo_skill_dest = lite_stage / "_GkmSuite" / "skills" / HDR_PHOTO_SKILL_DIR_NAME
