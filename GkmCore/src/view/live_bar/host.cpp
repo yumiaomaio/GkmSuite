@@ -200,7 +200,7 @@ void EnsureWindowCreatedOnUIThread() {
             L"GkmHook Live HUD",
             static_cast<int>(LiveBarUI::LiveBarView::kCanvasRootWidth),
             static_cast<int>(LiveBarUI::LiveBarView::kCanvasRootHeight),
-            -22)) {
+            -static_cast<int>(LiveBarUI::LiveBarView::kWindowBottomOffsetDip))) {
         log_write<kLog>(L"[live_bar_d2d] Failed to create DCompHudWindow\n");
         hudWindow.reset();
         return;
@@ -408,6 +408,14 @@ void Toggle() {
         }
         SyncOpenFlagOnUIThread();
     });
+}
+
+bool IsOpen() {
+    return hudWindow && hudWindow->IsVisible();
+}
+
+float BottomBandDip() {
+    return barView ? barView->BottomBandDip() : 0.0f;
 }
 
 void Shutdown() {

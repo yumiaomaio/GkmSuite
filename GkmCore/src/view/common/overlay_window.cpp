@@ -420,7 +420,8 @@ void DCompHudWindow::Reanchor(bool force) {
     int x = 0;
     int y = 0;
     if (anchorMode_ == AnchorMode::BottomCenter) {
-        const int bottomOffsetPx = MulDiv(bottomOffsetDip_, static_cast<int>(dpi_), 96);
+        const int offsetDip = bottomOffsetProvider_ ? bottomOffsetProvider_() : bottomOffsetDip_;
+        const int bottomOffsetPx = MulDiv(offsetDip, static_cast<int>(dpi_), 96);
         x = stage.left + (stageW - widthPx_) / 2;
         y = std::max(stage.top, stage.top + stageH - heightPx_ - bottomOffsetPx);
     } else if (anchorMode_ == AnchorMode::TopCenter) {

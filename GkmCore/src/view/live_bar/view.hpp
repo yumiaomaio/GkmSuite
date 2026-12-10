@@ -25,6 +25,7 @@ public:
     static constexpr float kCanvasRootHeight = 460.0f;
     static constexpr float kCanvasInnerLeft = 30.0f;
     static constexpr float kCanvasInnerWidth = 920.0f;
+    static constexpr float kWindowBottomOffsetDip = 22.0f;
 
     LiveBarView(ID2D1Factory1* d2d, IDWriteFactory* dwrite);
 
@@ -33,6 +34,8 @@ public:
     const ViewState& State() const { return state_; }
 
     void OnWindowDeactivated();
+
+    float BottomBandDip() const;
 
     bool Render(ID2D1DeviceContext* dc, D2D1_SIZE_F sizeDip);
     bool HandleInput(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, D2D1_POINT_2F ptDip);

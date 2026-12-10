@@ -17,6 +17,7 @@
 #include "view/camera/types.hpp"
 #include "view/common/overlay_runtime.hpp"
 #include "view/common/overlay_window.hpp"
+#include "view/live_bar/host.hpp"
 
 #include "core/hook_engine.hpp"
 #include "core/hook_registry.hpp"
@@ -37,6 +38,8 @@ namespace {
 
 constexpr bool kLog = true;
 constexpr ULONGLONG kToggleDebounceMs = 200;
+constexpr int kHudBaseBottomDip = 28;
+constexpr int kHudBarGapDip = 8;
 
 std::atomic<bool> initialized{false};
 std::atomic<bool> telemetryScheduled{false};
@@ -108,6 +111,25 @@ void SyncControlsHitRectsOnUIThread() {
     std::vector<D2D1_RECT_F> rects;
     controlsView->CollectHitRects(rects);
     controlsWindow->SetHitRectsDip(rects);
+}
+
+int HudBottomOffsetDip() {
+    if (!LiveBarHost::IsOpen()) return kHudBaseBottomDip;
+    return static_cast<int>(LiveBarHost::BottomBandDip() + 0.5f) + kHudBarGapDip;
+}
+
+int hudAnchorBandDip = -1;
+
+void SyncHudBottomAnchorOnUIThread() {
+    if (!hudWindow) return;
+
+    const int band = LiveBarHost::IsOpen()
+        ? static_cast<int>(LiveBarHost::BottomBandDip() + 0.5f)
+        : -1;
+    if (band == hudAnchorBandDip) return;
+
+    hudAnchorBandDip = band;
+    hudWindow->Reanchor(false);
 }
 
 void PushCachedStateOnUIThread(bool toHud, bool toControls) {
@@ -195,6 +217,7 @@ CameraUI::CameraCallbacks MakeSharedCallbacks(bool isHud) {
     };
     cb.onOpenHud = []() {
         if (!hudWindow) return;
+        SyncHudBottomAnchorOnUIThread();
         PushCachedStateOnUIThread(true, false);
         SyncHudHitRectsOnUIThread();
         if (hudView && !hudWindow->IsVisible()) hudView->TriggerEntrance();
@@ -279,6 +302,7 @@ void EnsureWindowsCreatedOnUIThread() {
             log_write<kLog>(L"[camera_d2d] Failed to create Camera HUD window\n");
             hudWindow.reset();
         } else {
+            hudWindow->SetBottomOffsetProvider(&HudBottomOffsetDip);
             D2dUI::OverlayRuntime::TrackWindow(hudWindow.get());
             hudView = std::make_unique<CameraUI::CameraHudView>(hudWindow->Factory(), hudWindow->DWrite());
             hudView->SetCallbacks(MakeSharedCallbacks(true));
@@ -438,6 +462,7 @@ void Open() {
     D2dUI::OverlayRuntime::PostTask([] {
         EnsureWindowsCreatedOnUIThread();
         if (hudWindow) {
+            SyncHudBottomAnchorOnUIThread();
             PushCachedStateOnUIThread(true, false);
             SyncHudHitRectsOnUIThread();
             if (hudView && !hudWindow->IsVisible()) hudView->TriggerEntrance();
@@ -472,6 +497,7 @@ void Toggle() {
             if (hudWindow) hudWindow->Hide();
             if (controlsWindow) controlsWindow->Hide();
         } else if (hudWindow) {
+            SyncHudBottomAnchorOnUIThread();
             PushCachedStateOnUIThread(true, false);
             SyncHudHitRectsOnUIThread();
             if (hudView && !hudWindow->IsVisible()) hudView->TriggerEntrance();
@@ -503,6 +529,7 @@ void PushTelemetry(const TelemetrySnapshot& data) {
         const bool hudVis = hudWindow && hudWindow->IsVisible();
         const bool ctrlVis = controlsWindow && controlsWindow->IsVisible();
         if (!hudVis && !ctrlVis) return;
+        if (hudVis) SyncHudBottomAnchorOnUIThread();
 
         const CameraUI::CameraState state = BuildCameraState(copy);
         if (hudVis && hudView) hudView->SetState(state);
