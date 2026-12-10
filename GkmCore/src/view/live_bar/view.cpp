@@ -297,6 +297,13 @@ void LiveBarView::SetState(const ViewState& next) {
     }
 }
 
+float LiveBarView::BottomBandDip() const {
+    const bool compact = state_.style == LiveHudStyle::Compact;
+    const float bottom = compact ? kPlanCBottom : kPlanABottom;
+    const float height = compact ? kPlanCHeight : kPlanAHeight;
+    return bottom + height - kWindowBottomOffsetDip;
+}
+
 void LiveBarView::OnWindowDeactivated() {
     BlurInputs(true);
     HideTooltip();

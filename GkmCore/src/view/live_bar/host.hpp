@@ -39,4 +39,7 @@ void Toggle();
 void Shutdown();
 void PushState(const State& state);
 
+bool IsOpen();
+float BottomBandDip();
+
 } // namespace LiveBarHost

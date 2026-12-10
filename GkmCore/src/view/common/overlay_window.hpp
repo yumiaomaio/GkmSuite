@@ -37,6 +37,8 @@ public:
         int bottomOffsetDip,
         bool noActivate = true);
     void SetAnchor(AnchorMode mode, int primaryOffsetDip, int secondaryOffsetDip = 0);
+
+    void SetBottomOffsetProvider(std::function<int()> provider) { bottomOffsetProvider_ = std::move(provider); }
     void Destroy();
 
     void Show();
@@ -97,6 +99,7 @@ private:
     int widthDip_ = 980;
     int heightDip_ = 460;
     int bottomOffsetDip_ = -22;
+    std::function<int()> bottomOffsetProvider_;
     int rightOffsetDip_ = 0;
     int topInsetDip_ = 0;
     int widthPx_ = 980;

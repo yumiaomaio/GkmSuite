@@ -438,10 +438,10 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
             {},
         },
         {
-            "live_drone_freecam", SettingSection::LiveStage, SettingType::Boolean, true, 0, 0.0f, 0.0f, 1.0f, 1.0f,
+            "live_drone_freecam", SettingSection::LiveStage, SettingType::Boolean, false, 0, 0.0f, 0.0f, 1.0f, 1.0f,
             L"接管全景 Drone 为自由飞控", L"Take Over Panorama Drone (6-DOF)",
-            L"切入官方或合成全景 Live 的 Drone 机位时解锁碰撞与高度边界，接管 6-DOF 键鼠/手柄飞控；关闭则保留游戏原生操作（实时生效 · 默认开启）。",
-            L"Unlocks bounds and colliders to enable full 6-DOF mouse/keyboard/gamepad flight whenever Panorama Drone is active (live · default On).",
+            L"切入官方或合成全景 Live 的 Drone 机位时解锁碰撞与高度边界，接管 6-DOF 键鼠/手柄飞控；关闭则保留游戏原生操作（实时生效 · 默认关闭）。",
+            L"Unlocks bounds and colliders to enable full 6-DOF mouse/keyboard/gamepad flight whenever Panorama Drone is active (live · default Off).",
             {},
         },
         // -------------------- Camera & HDR Photo --------------------

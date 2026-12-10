@@ -28,7 +28,7 @@ inline ConfigEnum LiveHudStyle{Enums::LiveHudStyle::Compact, L"live_hud_style"};
 inline ConfigBool LivePlaybackAutoOpen{false, L"live_playback_auto_open"};
 inline ConfigBool LivePanoramaEnabled{false, L"live_panorama_enabled"};
 inline ConfigBool PanoramaFocusFollowActor{false, L"panorama_focus_follow_actor"};
-inline ConfigBool LiveDroneFreecam{true, L"live_drone_freecam"};
+inline ConfigBool LiveDroneFreecam{false, L"live_drone_freecam"};
 inline ConfigBool LiveDroneAutoOpen{false, L"live_drone_auto_open"};
 inline ConfigBool PhotographyCameraAutoOpen{true, L"photography_camera_auto_open"};
 
