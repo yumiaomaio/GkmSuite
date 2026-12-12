@@ -26,6 +26,8 @@ inline ConfigEnum HdrPhotoFormat{Enums::HdrPhotoFormat::UltraHdrJpeg, L"hdr_phot
 inline ConfigEnum UIAccentTheme{Enums::UIAccentTheme::Cyan, L"ui_accent_theme"};
 inline ConfigEnum LiveHudStyle{Enums::LiveHudStyle::Compact, L"live_hud_style"};
 inline ConfigBool LivePlaybackAutoOpen{false, L"live_playback_auto_open"};
+inline ConfigBool LiveLyricsRemember{false, L"live_lyrics_remember"};
+inline ConfigBool LiveLyricsEnabled{false, L"live_lyrics_enabled"};
 inline ConfigBool LivePanoramaEnabled{false, L"live_panorama_enabled"};
 inline ConfigBool PanoramaFocusFollowActor{false, L"panorama_focus_follow_actor"};
 inline ConfigBool LiveDroneFreecam{false, L"live_drone_freecam"};

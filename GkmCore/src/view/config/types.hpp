@@ -424,6 +424,13 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
             {},
         },
         {
+            "live_lyrics_remember", SettingSection::LiveStage, SettingType::Boolean, false, 0, 0.0f, 0.0f, 1.0f, 1.0f,
+            L"记住 Live 歌词开关", L"Remember Live Lyrics Toggle",
+            L"开启后在 Live 中手动切换歌词显示会被记住，下次进入 Live 自动恢复；关闭则每次回到游戏原生状态（隐藏歌词）。仅独立 Live 生效（实时生效 · 默认关闭）。",
+            L"Remembers the in-Live lyrics toggle and restores it on the next Live; when off, every Live starts from the game default (hidden lyrics). Standalone Lives only (live · default Off).",
+            {},
+        },
+        {
             "live_panorama_enabled", SettingSection::LiveStage, SettingType::Boolean, false, 0, 0.0f, 0.0f, 1.0f, 1.0f,
             L"普通 Live 合成全景机位", L"Synthesize Panorama in Regular Live",
             L"为普通 Live 合成官方 Focus / Crane / Stage / Drone 全景机位；多人曲目支持轮切追踪偶像（重进 Live 生效 · Tab / Shift+Tab 切人 · 默认关闭）。",
