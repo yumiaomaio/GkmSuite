@@ -100,6 +100,7 @@ set(HOOK_SOURCES
     src/features/live/playback.cpp
     src/features/live/hud_bridge.cpp
     src/features/live/sweat.cpp
+    src/features/live/lyrics.cpp
     src/features/live_panorama/panorama.cpp
     src/features/live_panorama/drone_controller.cpp
     src/features/live_audio/fsb_unpack.cpp
