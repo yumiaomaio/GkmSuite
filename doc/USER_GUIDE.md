@@ -184,6 +184,7 @@
 | 配置项 | 默认 | 说明 |
 |---|---|---|
 | Live 汗水效果 | 自然流汗 | 可选「自然流汗」「仅移除面部湿润高光」「完全移除」，也可在 `F7` 播放条实时切换。 |
+| 记住 Live 歌词开关 | 关闭 | 开启后手动切换歌词显示会被记住，下次进入 Live 自动恢复；关闭则每场都回到游戏原生的隐藏状态。仅独立 Live 生效。 |
 | 普通 Live 合成全景 | 关闭 | 为普通 Live 合成 Focus / Crane / Stage / Drone 机位，**重进 Live 生效**；已隔离本地保存，不覆盖官方全景书签。 |
 | Focus 跟随角色朝向 | 关闭 | 开启后按偶像骨盆水平朝向平稳绕转，关闭则固定面向舞台 `+Z` 正前方；合成全景中可按 `Ctrl + F` 实时切换。 |
 | 接管全景 Drone 为自由飞控 | 关闭 | 开启后 Drone 机位解锁碰撞与高度边界，飞控键位生效（见 [2.3 节](#23-全景-live-与-3d-自由摄影)）；对官方与合成全景均有效。 |
@@ -412,6 +413,8 @@
 | 配置项 | JSON key |
 |---|---|
 | Live 汗水效果 | `live_sweat_remove` |
+| 记住 Live 歌词开关 | `live_lyrics_remember` |
+| 歌词显示记忆值（仅配置项） | `live_lyrics_enabled` |
 | 普通 Live 合成全景 | `live_panorama_enabled` |
 | Focus 跟随角色朝向 | `panorama_focus_follow_actor` |
 | 接管全景 Drone 为自由飞控 | `live_drone_freecam` |
