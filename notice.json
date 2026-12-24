@@ -1,18 +1,1 @@
-{
-  "id": "2026-12-25-test-notice",
-  "enabled": true,
-  "once": false,
-  "min_version": "2026.12.25",
-  "max_version": "2026.12.25",
-  "zh": {
-    "title": "远程公告测试",
-    "message": "这是一条来自 GitHub notice.json 的临时测试公告，用于验证弹窗与跳转链接。",
-    "warning": "测试完成后将恢复为空对象 {}。"
-  },
-  "en": {
-    "title": "Remote Notice Test",
-    "message": "Temporary test notice from GitHub notice.json to verify dialog and link handling.",
-    "warning": "Will be reset to {} after testing."
-  },
-  "url": "https://github.com/yumiaomaio/GkmSuite/releases"
-}
+{}
