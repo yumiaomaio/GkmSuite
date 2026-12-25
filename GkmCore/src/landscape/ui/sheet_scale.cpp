@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -57,6 +56,8 @@ using ForceUpdateCanvases_t = void (*)(const MethodInfo* method);
 
 il2cpp::AutoClass _clsCanvas{"Canvas", "UnityEngine", "UnityEngine.UIModule"};
 il2cpp::AutoClass _clsSheetCommon{"SheetCommonView", "Campus.Common", "Assembly-CSharp"};
+il2cpp::AutoClass _clsTipsSheet{"TutorialTipsSheetView", "Campus.Common", "Assembly-CSharp"};
+il2cpp::AutoClass _clsLandscapeTipsSheet{"TutorialLandscapeTipsSheetView", "Campus.OutGame", "Assembly-CSharp"};
 il2cpp::AutoClass _clsCampusCanvas{"CampusCanvas", "Campus.Common", "campus-submodule.Runtime"};
 il2cpp::AutoClass _clsCanvasScaler{"CanvasScaler", "UnityEngine.UI", "UnityEngine.UI"};
 
@@ -177,20 +178,9 @@ void ApplySheetTargetScale(void* unityCanvas, const SheetCanvasState& state) {
 
 // TutorialTips has its own layout (sheet_tips.cpp); TutorialLandscapeTips is natively horizontal.
 bool IsExcludedSheet(void* sheetCommon) {
-    void* gameObject = unity::GetGameObject(sheetCommon);
-    if (!unity::GetNativePtr(gameObject)) return false;
-
-    for (void* transform = unity::GetGameObjectTransform(gameObject); unity::GetNativePtr(transform);
-         transform = unity::GetParent(transform)) {
-        void* parentGameObject = unity::GetGameObject(transform);
-        if (!unity::GetNativePtr(parentGameObject)) continue;
-
-        const std::wstring_view name = unity::GetName(parentGameObject);
-        if (name.contains(L"TutorialTips") || name.contains(L"TutorialLandscapeTips")) {
-            return true;
-        }
-    }
-    return false;
+    if (!unity::GetNativePtr(sheetCommon)) return false;
+    return unity::GetComponentInParent(sheetCommon, &_clsTipsSheet) != nullptr ||
+           unity::GetComponentInParent(sheetCommon, &_clsLandscapeTipsSheet) != nullptr;
 }
 
 void ReleaseStateHandles(SheetCanvasState& state) {

@@ -431,6 +431,13 @@ void ApplyFrameRateAndVsync() {
         return;
     }
 
+    const auto overriddenFps = ResolveTargetFps(Config::targetFps);
+    const int32_t targetFps = overriddenFps.value_or(stockTargetFps);
+    // Sync _targetFrameRate before ApplyVsync reads it to choose vSyncCount.
+    if (qm && (overriddenFps || hasStockTargetFps)) {
+        _offQMTargetFps.Write<float>(qm, static_cast<float>(targetFps));
+    }
+
     if (const auto vsync = ResolveVSyncCount(Config::vsyncMode)) {
         if (QualitySettings_SetVSyncCount_Orig) {
             ScopedFlag guard(suppressHooks);
@@ -441,13 +448,9 @@ void ApplyFrameRateAndVsync() {
         QM_ApplyVsync_Orig(qm, nullptr);
     }
 
-    const int32_t targetFps = ResolveTargetFps(Config::targetFps).value_or(stockTargetFps);
     if (Application_SetTargetFps_Orig) {
         ScopedFlag guard(suppressHooks);
         Application_SetTargetFps_Orig(targetFps, nullptr);
-    }
-    if (qm) {
-        _offQMTargetFps.Write<float>(qm, static_cast<float>(targetFps));
     }
 }
 

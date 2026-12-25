@@ -10,6 +10,8 @@ class LifecycleState {
 public:
     static inline Event<void(bool /*isLive*/, bool /*isAdv*/)> SceneChanged;
     static inline Event<void(bool /*recording*/)> RecordingChanged;
+    static inline Event<void(void* /*advEngine*/)> AdvEnginePlayed;
+    static inline Event<void(void* /*advEngine*/)> AdvEngineStopped;
 
     static bool IsLiveActive() { return liveActive.load(std::memory_order_acquire); }
     static bool IsStandaloneLiveActive() { return standaloneLiveActive; }
@@ -39,7 +41,6 @@ public:
 
     static void SetAdvActive(bool active);
     static void NotifyAdvReplay();
-    static void SetHorizontalAdvActive(bool active) { horizontalAdvActive = active; }
     static void SetHorizontalVideoActive(bool active);
     static void BeginAdvSession(void* presenter, std::wstring_view source);
     static void SetAdvPresenter(void* presenter);

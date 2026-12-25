@@ -14,6 +14,8 @@ using ObjectGetter_t = void* (*)(void* self, const MethodInfo* method);
 using TransformGetChildCount_t = int (*)(void* self, const MethodInfo* method);
 using TransformGetChild_t = void* (*)(void* self, int index, const MethodInfo* method);
 using TransformSetParent_t = void (*)(void* self, void* parent, bool worldPositionStays, const MethodInfo* method);
+using TransformGetSiblingIndex_t = int (*)(void* self, const MethodInfo* method);
+using TransformSetSiblingIndex_t = void (*)(void* self, int index, const MethodInfo* method);
 using TransformScaleInjected_t = void (*)(void* nativeTransform, Vector3* value, const MethodInfo* method);
 
 inline il2cpp::AutoMethod<ObjectGetter_t> componentGetGameObject{&classes::Component, "get_gameObject", 0};
@@ -22,6 +24,12 @@ inline il2cpp::AutoMethod<ObjectGetter_t> gameObjectGetTransform{&classes::GameO
 inline il2cpp::AutoMethod<ObjectGetter_t> transformGetParent{&classes::Transform, "get_parent", 0};
 inline il2cpp::AutoMethod<TransformSetParent_t> transformSetParent{
     &classes::Transform, "SetParent", {"UnityEngine.Transform", "System.Boolean"}
+};
+inline il2cpp::AutoMethod<TransformGetSiblingIndex_t> transformGetSiblingIndex{
+    &classes::Transform, "GetSiblingIndex", 0
+};
+inline il2cpp::AutoMethod<TransformSetSiblingIndex_t> transformSetSiblingIndex{
+    &classes::Transform, "SetSiblingIndex", {"System.Int32"}
 };
 inline il2cpp::AutoMethod<TransformScaleInjected_t> transformGetLocalScale{
     &classes::Transform, "get_localScale_Injected", {"System.IntPtr", "UnityEngine.Vector3&"}
@@ -53,6 +61,16 @@ inline void* GetParent(void* transform) {
 inline void SetParent(void* transform, void* parent, bool worldPositionStays = false) {
     if (transform) {
         detail::transformSetParent(transform, parent, worldPositionStays, nullptr);
+    }
+}
+
+inline int GetSiblingIndex(void* transform) {
+    return transform ? detail::transformGetSiblingIndex(transform, nullptr) : 0;
+}
+
+inline void SetSiblingIndex(void* transform, int index) {
+    if (transform) {
+        detail::transformSetSiblingIndex(transform, index, nullptr);
     }
 }
 

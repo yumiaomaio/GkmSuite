@@ -24,7 +24,6 @@
 #include "core/util/platform.hpp"
 #include "features/live/playback.hpp"
 #include "features/live/sweat.hpp"
-#include "render/coordinator.hpp"
 #include "render/live_photo.hpp"
 #include "render/vlsrp.hpp"
 #include "state/lifecycle_state.hpp"

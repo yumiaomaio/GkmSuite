@@ -11,7 +11,7 @@
 
 #include "state/state_core.hpp"
 #include "state/lifecycle_state.hpp"
-#include "landscape/layout/adv.hpp"
+#include "state/adv_scene_probe.hpp"
 #include "core/config/main.hpp"
 #include "core/hook_engine.hpp"
 #include "il2cpp/types.hpp"
@@ -86,9 +86,10 @@ void SceneManager_InternalSceneLoaded_Hook(int sceneHandle, int loadSceneMode, c
 
     SceneManager_InternalSceneLoaded_Orig(sceneHandle, loadSceneMode, method);
     if (sceneName.starts_with(L"env_2d_adv") || sceneName.starts_with(L"env_3d_adv")) {
-        Layout::Adv::Refresh2DSceneState();
+        State::AdvScene::Refresh2DState();
     }
     State::TryMarkGameReady(sceneName);
+    State::SceneLoaded.publish(sceneName);
 }
 
 // UnityEngine.SceneManagement.SceneManager.Internal_SceneUnloaded
@@ -104,7 +105,7 @@ void SceneManager_InternalSceneUnloaded_Hook(int sceneHandle, const MethodInfo* 
     State::RemoveLoadedScene(sceneName);
     SceneManager_InternalSceneUnloaded_Orig(sceneHandle, method);
     if (sceneName.starts_with(L"env_2d_adv") || sceneName.starts_with(L"env_3d_adv")) {
-        Layout::Adv::Refresh2DSceneState();
+        State::AdvScene::Refresh2DState();
     }
 }
 

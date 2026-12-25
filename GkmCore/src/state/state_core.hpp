@@ -10,6 +10,7 @@ namespace State {
 enum Orient : std::uint8_t { O_UNKNOWN, O_PORTRAIT, O_LANDSCAPE };
 
 inline Event<void(Orient, Orient)> OrientChanged;
+inline Event<void(std::wstring_view)> SceneLoaded;
 
 bool HasScene(std::wstring_view name);
 float GetPhysAspect();

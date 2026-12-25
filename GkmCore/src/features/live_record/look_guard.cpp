@@ -54,20 +54,22 @@ bool LookGuard::Apply(const record_ipc::LookOptions& options) {
     snapshot.supersample = Config::liveSupersampleRatio;
     snapshot.sweatLevel = Live::Sweat::GetMode();
 
-    bool expandChanged = false;
     if (wantTarget) {
         Render::VLSRP::SetTemporaryTargetShortEdge(options.targetShortEdge);
     }
-    if (wantExpand && !ExpandApplied(targetExpand)) {
-        Render::SetLiveExpandMode(targetExpand, false);
-        expandChanged = true;
-    }
 
+    // Update supersample before SetLiveExpandMode so its RT rebuild picks up both changes.
     bool ssChanged = false;
     if (wantSupersample &&
         std::abs(Config::liveSupersampleRatio - options.supersample) > kSupersampleEpsilon) {
-        Config::liveSupersampleRatio = options.supersample;
+        Render::SetLiveSupersample(options.supersample, /*saveConfig=*/false, /*rebuildRt=*/false);
         ssChanged = true;
+    }
+
+    bool expandChanged = false;
+    if (wantExpand && !ExpandApplied(targetExpand)) {
+        Render::SetLiveExpandMode(targetExpand, false);
+        expandChanged = true;
     }
 
     snapshot.needsRebuild = wantTarget || expandChanged || ssChanged;
@@ -98,7 +100,7 @@ void LookGuard::Restore() {
     Render::VLSRP::ClearTemporaryTargetShortEdge();
     const bool ssChanged =
         std::abs(Config::liveSupersampleRatio - snapshot_.supersample) > kSupersampleEpsilon;
-    Config::liveSupersampleRatio = snapshot_.supersample;
+    Render::SetLiveSupersample(snapshot_.supersample, /*saveConfig=*/false, /*rebuildRt=*/false);
 
     const bool expandChanged = !ExpandApplied(snapshot_.expandMode);
     if (expandChanged) {

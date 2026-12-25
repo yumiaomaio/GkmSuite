@@ -85,6 +85,11 @@ private:
 
     void SetClickThrough(bool enable);
     void RebuildHitRectsPx();
+    RectPx ContentBoundsPx() const;
+    RECT ResolveMonitorClampRect(HMONITOR mon) const;
+    bool ApplyDpi(UINT nextDpi, bool reanchor);
+    bool SyncDpi(bool reanchor);
+    void EnsureVisibleOnScreen();
     bool IsPointInHitRects(POINT clientPt) const;
     void UpdateClickThroughAtCursor();
     void EndDrag();
@@ -113,6 +118,7 @@ private:
     bool trackingMouse_ = false;
     bool isDragging_ = false;
     bool tempActivatable_ = false;
+    bool selfDeactivating_ = false;
     bool animTimerActive_ = false;
     bool deferredRender_ = false;
     bool deferredRenderTimerActive_ = false;

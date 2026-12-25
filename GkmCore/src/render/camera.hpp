@@ -5,7 +5,7 @@ namespace Render::Camera {
 void SetAspectEnabled(bool enabled);
 bool IsAspectEnabled();
 void ApplyAspect();
-void RestoreAspect(bool clearState);
+void RestoreAspect();
 
 void SyncLiveAspectAndFocal(bool enabled);
 void RefreshFocalLen();

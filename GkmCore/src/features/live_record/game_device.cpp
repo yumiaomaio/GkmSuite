@@ -37,6 +37,8 @@ bool adapterValid = false;
 // ==================== Hook Declarations & Orig ====================
 
 void* D3D11Export(const char* name);
+void* ResolveD3D11CreateDevice();
+void* ResolveD3D11CreateDeviceAndSwapChain();
 
 HRESULT WINAPI D3D11CreateDevice_Hook(
     IDXGIAdapter* adapter, D3D_DRIVER_TYPE driverType, HMODULE software, UINT flags,
@@ -56,12 +58,12 @@ decltype(&D3D11CreateDeviceAndSwapChain_Hook) D3D11CreateDeviceAndSwapChain_Orig
 // ==================== Auto Registration ====================
 
 AutoHookNative _regCreateDevice{
-    "D3D11CreateDevice", NativeHookPhase::DllMain, D3D11Export("D3D11CreateDevice"), D3D11CreateDevice_Hook,
+    "D3D11CreateDevice", NativeHookPhase::DllMain, &ResolveD3D11CreateDevice, D3D11CreateDevice_Hook,
     &D3D11CreateDevice_Orig
 };
 
 AutoHookNative _regCreateDeviceAndSwapChain{
-    "D3D11CreateDeviceAndSwapChain", NativeHookPhase::DllMain, D3D11Export("D3D11CreateDeviceAndSwapChain"),
+    "D3D11CreateDeviceAndSwapChain", NativeHookPhase::DllMain, &ResolveD3D11CreateDeviceAndSwapChain,
     D3D11CreateDeviceAndSwapChain_Hook, &D3D11CreateDeviceAndSwapChain_Orig
 };
 
@@ -72,6 +74,14 @@ AutoHookNative _regCreateDeviceAndSwapChain{
 void* D3D11Export(const char* name) {
     const HMODULE d3d11 = GetModuleHandleW(L"d3d11.dll");
     return d3d11 ? reinterpret_cast<void*>(GetProcAddress(d3d11, name)) : nullptr;
+}
+
+void* ResolveD3D11CreateDevice() {
+    return D3D11Export("D3D11CreateDevice");
+}
+
+void* ResolveD3D11CreateDeviceAndSwapChain() {
+    return D3D11Export("D3D11CreateDeviceAndSwapChain");
 }
 
 bool SetGameAdapterLuid(const char luid[8]) {

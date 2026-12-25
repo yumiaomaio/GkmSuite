@@ -56,6 +56,8 @@ inline ConfigBool D3d12ComputeCompat{false, L"d3d12_compute_compat"};
 inline ConfigInt  textureMemoryBudgetMb{0, L"texture_memory_budget_mb"};
 inline ConfigBool disableAutoDynamicRes{false, L"disable_auto_dynamic_res"};
 inline ConfigBool boostLoadingPriority{false, L"boost_loading_priority"};
+inline ConfigBool SwingPhysicsFix{true, L"swing_physics_fix"};
+inline ConfigEnum DmmShortcutMode{Enums::DmmShortcutMode::Disabled, L"dmm_shortcut_mode"};
 
 // Config mutation - called on game thread.
 int LoadConfig();

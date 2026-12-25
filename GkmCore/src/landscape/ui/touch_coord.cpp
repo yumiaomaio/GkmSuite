@@ -58,7 +58,7 @@ il2cpp::AutoClass _clsCanvas{"Canvas", "UnityEngine", "UnityEngine.UIModule"};
 using CanvasGetScaleFactor_t = float (*)(void* self, const MethodInfo* method);
 il2cpp::AutoMethod<CanvasGetScaleFactor_t> _fnCanvasScaleFactor{&_clsCanvas, "get_scaleFactor"};
 
-// `HandPresenter` / `HandView` cached drag corrections (see devlog/40 and devlog/84).
+// Cached drag corrections on HandPresenter / HandView.
 il2cpp::AutoField _offPresenterView{&_clsHandPresenter, "_view"};
 il2cpp::AutoField _offPresenterWidthCorr{&_clsHandPresenter, "_screenWidthCorrection"};
 il2cpp::AutoField _offPresenterHeightCorr{&_clsHandPresenter, "_screenHeightCorrection"};
@@ -107,7 +107,6 @@ AutoHookMethod _regHandInit{
     &HandPresenter_Initialize_Orig
 };
 
-// Press-time correction resync; `OnPressCallback` is the last point before `selectX` is derived.
 AutoHookMethod _regHandPress{
     &_clsHandPresenter,
     "OnPressCallback",
@@ -159,8 +158,7 @@ HandState ReadHandState(void* presenter) {
     return state;
 }
 
-// `selectX` must scale with the visual card layout (`viewCorrection`) over the Canvas pixel scale; the same
-// scale factor maps the vertical drag thresholds. See devlog/84 for the derivation and measurements.
+// Scale selectX with viewCorrection / scaleFactor and vertical drag thresholds with 1 / scaleFactor.
 void ResyncHandCorrection(void* presenter) {
     if (!_offPresenterWidthCorr || !_offPresenterHeightCorr) return;
 

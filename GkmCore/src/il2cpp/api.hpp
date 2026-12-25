@@ -19,6 +19,7 @@ namespace il2cpp {
     X(Class*,      class_get_parent,       "il2cpp_class_get_parent",       (Class* klass),                               true)  \
     X(Type*,       class_get_type,         "il2cpp_class_get_type",         (Class* klass),                               true)  \
     X(Field*,      class_get_fields,       "il2cpp_class_get_fields",       (Class* klass, void** iter),                  true)  \
+    X(int32_t,     class_value_size,       "il2cpp_class_value_size",       (Class* klass, uint32_t* align),              false) \
     X(Class*,      class_get_nested_types, "il2cpp_class_get_nested_types", (Class* klass, void** iter),                  true)  \
     X(MethodInfo*, class_get_methods,      "il2cpp_class_get_methods",      (Class* klass, void** iter),                  true)  \
     X(const char*, field_get_name,         "il2cpp_field_get_name",         (Field* field),                               true)  \

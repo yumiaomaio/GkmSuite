@@ -230,6 +230,19 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
             },
         },
         {
+            "dmm_shortcut_mode", SettingSection::GeneralWindow, SettingType::Select, false,
+            EnumVal(DmmShortcutMode::Disabled), 0.0f,
+            EnumMinF<DmmShortcutMode>(), EnumMaxF<DmmShortcutMode>(), 1.0f,
+            L"自动生成 DMM 启动快捷方式", L"Auto DMM Shortcut",
+            L"经 DMM 启动时自动将启动参数写入 gakumas.lnk，便于后续免启动器直启；含登录凭据请勿分享（实时生效 · 默认关闭）。",
+            L"Writes DMM launch parameters to gakumas.lnk for quick relaunch when started via DMM; contains login credentials, do not share (live · default Off).",
+            {
+                {EnumVal(DmmShortcutMode::Disabled), L"关闭", L"Disabled"},
+                {EnumVal(DmmShortcutMode::GameDir), L"游戏目录 (gakumas.lnk)", L"Game Directory (gakumas.lnk)"},
+                {EnumVal(DmmShortcutMode::Desktop), L"桌面 (gakumas.lnk)", L"Desktop (gakumas.lnk)"},
+            },
+        },
+        {
             "ui_accent_theme", SettingSection::GeneralWindow, SettingType::Select, false,
             EnumVal(UIAccentTheme::Cyan), 0.0f,
             EnumMinF<UIAccentTheme>(), EnumMaxF<UIAccentTheme>(), 1.0f,
@@ -503,6 +516,14 @@ inline std::vector<SettingDefinition> BuildDefaultSchema() {
                 {12288, L"12288 MB (12 GB)", L"12288 MB (12 GB)"},
                 {16384, L"16384 MB (16 GB)", L"16384 MB (16 GB)"},
             },
+        },
+        {
+            "swing_physics_fix", SettingSection::Experimental, SettingType::Boolean, true,
+            0, 0.0f, 0.0f, 1.0f, 1.0f,
+            L"摆动物理时基修复", L"Swing Physics Timebase Fix",
+            L"将头发、裙摆与饰品物理速度锁定在 60Hz，修复高帧率下物理过快与高频抖动（实时生效 · 默认开启）。",
+            L"Keeps hair, skirt, and accessory physics running at 60Hz speed to prevent overly fast motion and jitter at high frame rates (live · default On).",
+            {},
         },
         {
             "disable_auto_dynamic_res", SettingSection::Experimental, SettingType::Boolean, false,

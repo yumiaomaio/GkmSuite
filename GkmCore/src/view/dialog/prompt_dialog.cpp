@@ -17,31 +17,36 @@ namespace
 using D2dDialogUtils::Color;
 using D2dDialogUtils::Contains;
 
-// —— Size constants (mirror Vue CSS / computed) ——
-constexpr float kHeaderHeight = 86.0f;       // header height
-constexpr float kHeaderBodyGap = 10.0f;      // gap between header and panel
-constexpr float kBodyMin = 260.0f;           // min panel height
-constexpr float kBodyMax = 480.0f;           // max panel height
-constexpr float kBtnGap = 36.0f;             // gap between the two buttons
+// -------------------- Size Constants --------------------
+constexpr float kHeaderHeight = 86.0f;
+constexpr float kHeaderBodyGap = 10.0f;
+constexpr float kBodyMin = 260.0f;
+constexpr float kBodyMax = 560.0f;           // ~10 lines before scrolling
+constexpr float kBtnGap = 36.0f;
 constexpr float kBorderWidth = 5.0f;         // button gradient border width
-constexpr float kContentPadTop = 50.0f;      // body-inner top padding
+constexpr float kContentPadX = 50.0f;
+constexpr float kContentPadTop = 50.0f;
 constexpr float kContentPadBottom = 20.0f;
-constexpr float kWarnGap = 14.0f;            // gap between message and warning
-constexpr float kAnimSeconds = 0.2f;         // show/hide animation duration (matches Vue transition 0.2s ease)
-constexpr float kSparkRSize = 54.0f;         // right star SVG size
+constexpr float kWarnGap = 14.0f;
+constexpr float kMinAutoScale = 0.35f;       // allow narrow high-DPI portrait windows to fit cleanly
+constexpr float kAnimSeconds = 0.2f;         // matches Vue transition 0.2s ease
+constexpr float kSparkRSize = 54.0f;
 
-constexpr float kNotchRadius = 18.0f;        // header left notch (mask circle 15px)
-constexpr float kTitlePadLeft = 58.0f;       // title text left padding
+constexpr float kNotchRadius = 18.0f;        // mask circle 15px
+constexpr float kTitlePadLeft = 58.0f;
 constexpr float kTitlePadRight = 120.0f;     // room for the right star
-constexpr float kScrollbarWidth = 8.0f;      // scrollbar width
+constexpr float kScrollbarWidth = 8.0f;
+constexpr float kScrollbarInsetRight = 10.0f;
+constexpr float kScrollbarInsetTop = 14.0f;
+constexpr float kScrollbarInsetBottom = 8.0f;
 
-constexpr float kBtnWidthConfirm = 330.0f;   // button width (confirm variant;)
-constexpr float kBtnWidthSingle = 270.0f;    // button width (single variant)
-constexpr float kBtnHeightConfirm = 110.0f;  // button height (confirm variant)
-constexpr float kBtnHeightSingle = 90.0f;    // button height (single variant)
-constexpr float kCornerTop = 6.0f;           // panel top corner radius
-constexpr float kCornerBottomRight = 6.0f;   // panel bottom-right corner radius
-constexpr float kCornerBottomLeft = 48.0f;   // panel bottom-left corner radius
+constexpr float kBtnWidthConfirm = 330.0f;
+constexpr float kBtnWidthSingle = 270.0f;
+constexpr float kBtnHeightConfirm = 110.0f;
+constexpr float kBtnHeightSingle = 90.0f;
+constexpr float kCornerTop = 6.0f;
+constexpr float kCornerBottomRight = 6.0f;
+constexpr float kCornerBottomLeft = 48.0f;
 constexpr float kPillRadius = 0.0f;          // slot-end radius: 0 = follow slot height; >0 = fixed
 constexpr float kSparkLSize = 28.0f;         // header left star size (right star fixed at 54)
 
@@ -52,7 +57,8 @@ float EaseOutQuad(float t)
     return 1.0f - (1.0f - t) * (1.0f - t);
 }
 
-ComPtr<IDWriteTextFormat> CreateTextFormat(IDWriteFactory* dw, float size, DWRITE_FONT_WEIGHT weight)
+ComPtr<IDWriteTextFormat> CreateTextFormat(
+    IDWriteFactory* dw, float size, DWRITE_FONT_WEIGHT weight, bool emergencyBreak = false)
 {
     static const wchar_t* kFonts[] = {L"Microsoft YaHei UI", L"Microsoft YaHei",
                                       L"Yu Gothic UI", L"Meiryo", L"Segoe UI"};
@@ -62,7 +68,11 @@ ComPtr<IDWriteTextFormat> CreateTextFormat(IDWriteFactory* dw, float size, DWRIT
         if (SUCCEEDED(dw->CreateTextFormat(
                 font, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                 size, L"ja-jp", fmt.GetAddressOf())))
+        {
+            if (emergencyBreak)
+                fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
             return fmt;
+        }
     }
     return nullptr;
 }
@@ -115,8 +125,8 @@ PromptDialog::PromptDialog(HWND hostWindow)
     dwrite_ = overlay_->DWrite();
 
     fmtTitle_ = CreateTextFormat(dwrite_.Get(), 34.0f, DWRITE_FONT_WEIGHT_BOLD);
-    fmtMsg_ = CreateTextFormat(dwrite_.Get(), 30.0f, DWRITE_FONT_WEIGHT_NORMAL);
-    fmtWarn_ = CreateTextFormat(dwrite_.Get(), 30.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    fmtMsg_ = CreateTextFormat(dwrite_.Get(), 30.0f, DWRITE_FONT_WEIGHT_NORMAL, true);
+    fmtWarn_ = CreateTextFormat(dwrite_.Get(), 30.0f, DWRITE_FONT_WEIGHT_NORMAL, true);
     fmtBtn_ = CreateTextFormat(dwrite_.Get(), 31.0f, DWRITE_FONT_WEIGHT_BOLD);
 
     d2d_->CreateStrokeStyle(
@@ -151,6 +161,7 @@ void PromptDialog::Show(const PromptDialogProps& p)
     pressed_ = PressedButton::None;
     hoverArea_ = DialogHitArea::None;
     draggingScroll_ = false;
+    draggingThumb_ = false;
     trackingMouse_ = false;
     layoutDirty_ = true;
 
@@ -189,6 +200,7 @@ void PromptDialog::Hide()
         return;
     pressed_ = PressedButton::None;
     draggingScroll_ = false;
+    draggingThumb_ = false;
     hoverArea_ = DialogHitArea::None;
 
     if (!overlay_ || !overlay_->IsVisible())
@@ -227,18 +239,26 @@ float PromptDialog::EffBtnHeight(const PromptDialogProps& p)
     return p.variant == DialogVariant::Single ? kBtnHeightSingle : kBtnHeightConfirm;
 }
 
-float PromptDialog::MeasureContentHeight() const
+float PromptDialog::ComputeDialogWidth(const PromptDialogProps& p, D2D1_SIZE_F area) const
 {
+    return std::min(EffWidth(p) * scale_, std::max(0.0f, area.width - 40.0f));
+}
+
+float PromptDialog::MeasureContentHeight(float contentWidth) const
+{
+    const float verticalPad = (kContentPadTop + kContentPadBottom) * scale_;
     if (customContent_)
     {
-        return customContent_->MeasureHeight(dwrite_.Get(),
-                                             EffWidth(props) * scale_ - 100.0f * scale_) +
-               70.0f * scale_;
+        return customContent_->MeasureHeight(dwrite_.Get(), contentWidth) + verticalPad;
     }
 
     float h = kContentPadTop * scale_ + msgH_;
     if (warnLayout_)
-        h += kWarnGap * scale_ + warnH_;
+    {
+        if (msgLayout_)
+            h += kWarnGap * scale_;
+        h += warnH_;
+    }
     return h + kContentPadBottom * scale_;
 }
 
@@ -250,14 +270,26 @@ PromptDialogLayout PromptDialog::ComputeLayout(const PromptDialogProps& p, D2D1_
     const bool isSingle = (p.variant == DialogVariant::Single);
     const float s = scale_;
 
-    float width = EffWidth(p) * s;
-    width = std::min(width, std::max(0.0f, area.width - 40.0f));
-    const float btnWidth = EffBtnWidth(p) * s;
+    const float width = ComputeDialogWidth(p, area);
     const float btnHeight = EffBtnHeight(p) * s;
+    const float btnGap = kBtnGap * s;
+    const float sideMargin = 16.0f * s;
+    const float maxBtnWidth = isSingle
+        ? std::max(1.0f, width - 2.0f * sideMargin)
+        : std::max(1.0f, (width - 2.0f * sideMargin - btnGap) * 0.5f);
+    const float btnWidth = std::min(EffBtnWidth(p) * s, maxBtnWidth);
 
     const float overhang = btnHeight / 2.0f;
     const float pillH = overhang + 10.0f * s;
-    const float bodyHeight = std::clamp(contentHeight, kBodyMin * s, kBodyMax * s);
+    const float bottomReserve = pillH + 10.0f * s;
+    // Include the bottom button-slot cutout reserve so short/medium content expands without scrolling,
+    // and cap against available viewport height so buttons stay reachable on short windows.
+    const float maxAvailBody = std::max(
+        bottomReserve + 40.0f * s,
+        area.height - 80.0f * s - (kHeaderHeight + kHeaderBodyGap) * s - overhang);
+    const float minBody = std::min(kBodyMin * s, maxAvailBody);
+    const float maxBody = std::min(kBodyMax * s, maxAvailBody);
+    const float bodyHeight = std::clamp(contentHeight + bottomReserve, minBody, maxBody);
 
     const float totalHeight = (kHeaderHeight + kHeaderBodyGap) * s + bodyHeight + overhang;
     const float left = std::max(20.0f * s, (area.width - width) * 0.5f);
@@ -280,7 +312,7 @@ PromptDialogLayout PromptDialog::ComputeLayout(const PromptDialogProps& p, D2D1_
     // Reserve pillH + 10 at the bottom so scrolled content never enters the button slot cutout.
     layout.scrollViewport = D2D1::RectF(layout.body.left, layout.body.top,
                                         layout.body.right,
-                                        layout.body.bottom - (pillH + 10.0f * s));
+                                        layout.body.bottom - bottomReserve);
 
     const float buttonTop = layout.body.bottom - overhang;
     const float buttonBottom = buttonTop + btnHeight;
@@ -318,18 +350,30 @@ void PromptDialog::UpdateLayout(ID2D1DeviceContext* rt, D2D1_SIZE_F target)
     else
         scale_ = std::clamp(
             std::min(area.height / 1080.0f, (area.width - 40.0f) / 970.0f),
-            0.5f, 2.0f);
+            kMinAutoScale, 2.0f);
     if (scale_ != lastFontScale_)
     {
         lastFontScale_ = scale_;
         // IDWriteTextFormat is immutable after creation; rebuild when scale changes.
         fmtTitle_ = CreateTextFormat(dwrite_.Get(), 34.0f * scale_, DWRITE_FONT_WEIGHT_BOLD);
-        fmtMsg_ = CreateTextFormat(dwrite_.Get(), 30.0f * scale_, DWRITE_FONT_WEIGHT_NORMAL);
-        fmtWarn_ = CreateTextFormat(dwrite_.Get(), 30.0f * scale_, DWRITE_FONT_WEIGHT_NORMAL);
+        fmtMsg_ = CreateTextFormat(dwrite_.Get(), 30.0f * scale_, DWRITE_FONT_WEIGHT_NORMAL, true);
+        fmtWarn_ = CreateTextFormat(dwrite_.Get(), 30.0f * scale_, DWRITE_FONT_WEIGHT_NORMAL, true);
         fmtBtn_ = CreateTextFormat(dwrite_.Get(), 31.0f * scale_, DWRITE_FONT_WEIGHT_BOLD);
+        if (fmtBtn_)
+        {
+            fmtBtn_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ComPtr<IDWriteInlineObject> ellipsis;
+            if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(fmtBtn_.Get(), &ellipsis)))
+            {
+                DWRITE_TRIMMING trim{};
+                trim.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+                fmtBtn_->SetTrimming(&trim, ellipsis.Get());
+            }
+        }
     }
 
-    const float textWidth = EffWidth(props) * scale_ - 100.0f * scale_;
+    const float dialogWidth = ComputeDialogWidth(props, area);
+    const float textWidth = std::max(1.0f, dialogWidth - 2.0f * kContentPadX * scale_);
     if (customContent_)
     {
         msgLayout_.Reset();
@@ -364,20 +408,25 @@ void PromptDialog::UpdateLayout(ID2D1DeviceContext* rt, D2D1_SIZE_F target)
         }
     }
 
-    layout_ = ComputeLayout(props, area, MeasureContentHeight());
+    const float contentHeight = MeasureContentHeight(textWidth);
+    layout_ = ComputeLayout(props, area, contentHeight);
 
     CreateTextLayout(dwrite_.Get(), fmtTitle_.Get(), props.title,
-                     layout_.width - (kTitlePadLeft + kTitlePadRight) * scale_,
+                     std::max(1.0f, layout_.width - (kTitlePadLeft + kTitlePadRight) * scale_),
                      kHeaderHeight * scale_, titleLayout_);
     if (titleLayout_)
     {
         titleLayout_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
-    CreateTextLayout(dwrite_.Get(), fmtBtn_.Get(), props.cancelText, 2000.0f, 4096.0f, cancelTextLayout_);
-    CreateTextLayout(dwrite_.Get(), fmtBtn_.Get(), props.okText, 2000.0f, 4096.0f, okTextLayout_);
+    const float cancelMaxW = std::max(1.0f, layout_.btnWidth - (32.0f + 22.0f + 28.0f) * scale_);
+    const float okMaxW = (props.variant == DialogVariant::Single)
+        ? std::max(1.0f, layout_.btnWidth - 28.0f * scale_)
+        : std::max(1.0f, layout_.btnWidth - (44.0f + 22.0f + 28.0f) * scale_);
+    CreateTextLayout(dwrite_.Get(), fmtBtn_.Get(), props.cancelText, cancelMaxW, layout_.btnHeight, cancelTextLayout_);
+    CreateTextLayout(dwrite_.Get(), fmtBtn_.Get(), props.okText, okMaxW, layout_.btnHeight, okTextLayout_);
 
-    const float viewportH = layout_.bodyHeight - (layout_.pillH + 10.0f * scale_);
-    maxScroll_ = std::max(0.0f, MeasureContentHeight() - viewportH);
+    const float viewportH = layout_.scrollViewport.bottom - layout_.scrollViewport.top;
+    maxScroll_ = std::max(0.0f, contentHeight - viewportH);
     scrollOffset_ = std::clamp(scrollOffset_, 0.0f, maxScroll_);
 
     BuildGeometries();
@@ -638,8 +687,9 @@ bool PromptDialog::Draw(ID2D1DeviceContext* rt, D2D1_SIZE_F target)
 
     D2D1_MATRIX_3X2_F old;
     rt->GetTransform(&old);
-    rt->SetTransform(old * D2D1::Matrix3x2F::Scale(scale, scale, center) *
-                     D2D1::Matrix3x2F::Translation(0.0f, dy));
+    // D2D uses row-vector multiplication: apply DIP-space animation before the DPI base transform.
+    rt->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, center) *
+                     D2D1::Matrix3x2F::Translation(0.0f, dy) * old);
 
     DrawHeader(rt);
     DrawBody(rt);
@@ -799,6 +849,35 @@ void PromptDialog::DrawBody(ID2D1DeviceContext* rt) const
     rt->PopAxisAlignedClip();
 }
 
+PromptDialog::ScrollbarMetrics PromptDialog::ComputeScrollbarMetrics() const
+{
+    ScrollbarMetrics sb{};
+    const D2D1_RECT_F& viewport = layout_.scrollViewport;
+    const float viewportH = std::max(0.0f, viewport.bottom - viewport.top);
+    if (viewportH <= 0.0f || maxScroll_ <= 0.0f)
+        return sb;
+
+    const float contentH = viewportH + maxScroll_;
+    sb.trackTop = viewport.top + kScrollbarInsetTop * layout_.scale;
+    const float trackBottom = std::max(sb.trackTop, viewport.bottom - kScrollbarInsetBottom * layout_.scale);
+    sb.trackH = trackBottom - sb.trackTop;
+    sb.thumbH = std::clamp(sb.trackH * (viewportH / contentH),
+                           std::min(sb.trackH, 30.0f * layout_.scale), sb.trackH);
+    sb.maxThumbTop = std::max(0.0f, sb.trackH - sb.thumbH);
+    const float ratio = std::clamp(scrollOffset_ / maxScroll_, 0.0f, 1.0f);
+    sb.thumbTop = sb.trackTop + ratio * sb.maxThumbTop;
+
+    const float thumbRight = viewport.right - kScrollbarInsetRight * layout_.scale;
+    const float thumbLeft = thumbRight - kScrollbarWidth * layout_.scale;
+    sb.thumbRect = D2D1::RectF(thumbLeft, sb.thumbTop, thumbRight, sb.thumbTop + sb.thumbH);
+    sb.hitRect = D2D1::RectF(
+        thumbLeft - 10.0f * layout_.scale,
+        std::max(sb.trackTop, sb.thumbTop - 4.0f * layout_.scale),
+        viewport.right,
+        std::min(trackBottom, sb.thumbTop + sb.thumbH + 4.0f * layout_.scale));
+    return sb;
+}
+
 void PromptDialog::DrawScrollContent(ID2D1DeviceContext* rt)
 {
     const D2D1_RECT_F& viewport = layout_.scrollViewport;
@@ -809,14 +888,17 @@ void PromptDialog::DrawScrollContent(ID2D1DeviceContext* rt)
 
     D2D1_MATRIX_3X2_F old;
     rt->GetTransform(&old);
-    rt->SetTransform(old * D2D1::Matrix3x2F::Translation(0.0f, -scrollOffset_));
+    // Apply DIP-space scroll translation before the DPI/animation transform.
+    rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, -scrollOffset_) * old);
 
+    const float padX = kContentPadX * layout_.scale;
+    const float contentWidth = std::max(1.0f, (layout_.body.right - layout_.body.left) - 2.0f * padX);
     const float contentOnlyHeight =
-        std::max(0.0f, MeasureContentHeight() - 70.0f * layout_.scale);
+        std::max(0.0f, MeasureContentHeight(contentWidth) - (kContentPadTop + kContentPadBottom) * layout_.scale);
     const D2D1_RECT_F contentRect = D2D1::RectF(
-        layout_.body.left + 50.0f * layout_.scale,
+        layout_.body.left + padX,
         layout_.body.top + kContentPadTop * layout_.scale,
-        layout_.body.right - 50.0f * layout_.scale,
+        layout_.body.right - padX,
         layout_.body.top + kContentPadTop * layout_.scale + contentOnlyHeight);
 
     if (customContent_)
@@ -829,17 +911,9 @@ void PromptDialog::DrawScrollContent(ID2D1DeviceContext* rt)
 
     if (CanScroll())
     {
-        const float viewportH = viewport.bottom - viewport.top;
-        const float contentH = viewportH + maxScroll_;
-        float thumbH = viewportH * viewportH / contentH;
-        thumbH = std::max(thumbH, 30.0f * layout_.scale);
-        const float maxThumbTop = std::max(0.0f, viewportH - thumbH);
-        const float ratio = scrollOffset_ / maxScroll_;
-        const float thumbTop = viewport.top + ratio * maxThumbTop;
-
+        const ScrollbarMetrics sb = ComputeScrollbarMetrics();
         D2D1_ROUNDED_RECT thumb{};
-        thumb.rect = D2D1::RectF(viewport.right - kScrollbarWidth * layout_.scale, thumbTop,
-                                 viewport.right, thumbTop + thumbH);
+        thumb.rect = sb.thumbRect;
         thumb.radiusX = kScrollbarWidth * layout_.scale * 0.5f;
         thumb.radiusY = kScrollbarWidth * layout_.scale * 0.5f;
         rt->FillRoundedRectangle(thumb, scrollThumbBrush_.Get());
@@ -992,7 +1066,8 @@ void PromptDialog::DrawButton(ID2D1DeviceContext* rt, D2D1_RECT_F rect, BtnKind 
     {
         rt->DrawTextLayout(
             D2D1::Point2F(x0 + iconW + gap, cy - tm.height * 0.5f),
-            textLayout, isWhite ? btnCancelTextBrush_.Get() : btnOkTextBrush_.Get());
+            textLayout, isWhite ? btnCancelTextBrush_.Get() : btnOkTextBrush_.Get(),
+            D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 }
 
@@ -1018,6 +1093,8 @@ DialogHitArea PromptDialog::HitTest(D2D1_POINT_2F pt) const
         return DialogHitArea::OkButton;
     if (layout_.single.visible && Contains(layout_.single.rect, pt))
         return DialogHitArea::SingleButton;
+    if (CanScroll() && Contains(ComputeScrollbarMetrics().hitRect, pt))
+        return DialogHitArea::ScrollThumb;
     if (Contains(layout_.scrollViewport, pt))
         return DialogHitArea::ScrollArea;
     if (Contains(layout_.body, pt) || Contains(layout_.header, pt))
@@ -1041,10 +1118,20 @@ bool PromptDialog::OnLButtonDown(D2D1_POINT_2F pt)
     case DialogHitArea::SingleButton:
         pressed_ = PressedButton::Single;
         return true;
+    case DialogHitArea::ScrollThumb:
+        if (CanScroll())
+        {
+            draggingThumb_ = true;
+            draggingScroll_ = false;
+            dragStartY_ = pt.y;
+            dragStartScroll_ = scrollOffset_;
+        }
+        return true;
     case DialogHitArea::ScrollArea:
         if (CanScroll())
         {
             draggingScroll_ = true;
+            draggingThumb_ = false;
             dragStartY_ = pt.y;
             dragStartScroll_ = scrollOffset_;
         }
@@ -1069,8 +1156,9 @@ bool PromptDialog::OnLButtonUp(D2D1_POINT_2F pt)
     if (state_ != DialogAnimState::Shown && state_ != DialogAnimState::Showing)
         return false;
 
-    if (draggingScroll_)
+    if (draggingThumb_ || draggingScroll_)
     {
+        draggingThumb_ = false;
         draggingScroll_ = false;
         return true;
     }
@@ -1109,6 +1197,18 @@ bool PromptDialog::OnMouseMove(D2D1_POINT_2F pt)
     if (state_ == DialogAnimState::Hidden)
         return false;
 
+    if ((state_ == DialogAnimState::Shown || state_ == DialogAnimState::Showing) && draggingThumb_)
+    {
+        const ScrollbarMetrics sb = ComputeScrollbarMetrics();
+        if (sb.maxThumbTop > 0.0f && maxScroll_ > 0.0f)
+        {
+            const float deltaY = pt.y - dragStartY_;
+            scrollOffset_ = dragStartScroll_ + deltaY * (maxScroll_ / sb.maxThumbTop);
+            scrollOffset_ = std::clamp(scrollOffset_, 0.0f, maxScroll_);
+        }
+        return true;
+    }
+
     if ((state_ == DialogAnimState::Shown || state_ == DialogAnimState::Showing) && draggingScroll_)
     {
         scrollOffset_ = dragStartScroll_ + (dragStartY_ - pt.y);
@@ -1136,11 +1236,13 @@ void PromptDialog::OnMouseLeave()
 void PromptDialog::ResetInteraction()
 {
     trackingMouse_ = false;
-    if (pressed_ == PressedButton::None && hoverArea_ == DialogHitArea::None && !draggingScroll_)
+    if (pressed_ == PressedButton::None && hoverArea_ == DialogHitArea::None &&
+        !draggingScroll_ && !draggingThumb_)
         return;
     pressed_ = PressedButton::None;
     hoverArea_ = DialogHitArea::None;
     draggingScroll_ = false;
+    draggingThumb_ = false;
     if (overlay_)
         overlay_->RequestRender();
 }
@@ -1149,7 +1251,8 @@ bool PromptDialog::OnMouseWheel(D2D1_POINT_2F pt, int wheelDelta)
 {
     if (state_ != DialogAnimState::Shown && state_ != DialogAnimState::Showing)
         return false;
-    if (HitTest(pt) != DialogHitArea::ScrollArea)
+    const DialogHitArea hit = HitTest(pt);
+    if (hit != DialogHitArea::ScrollArea && hit != DialogHitArea::ScrollThumb)
         return false;
 
     scrollOffset_ -= static_cast<float>(wheelDelta) * 80.0f * scale_ / 120.0f;

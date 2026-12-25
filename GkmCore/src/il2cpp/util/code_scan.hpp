@@ -14,7 +14,7 @@ void ForEachE8Call(const uint8_t* fn, Visitor&& visit, size_t maxScan = 256) {
     while (offset < maxScan) {
         hde64s hs{};
         unsigned len = hde64_disasm(fn + offset, &hs);
-        if (len == 0 || len > 15) break;
+        if (len == 0 || len > 15 || (hs.flags & F_ERROR)) break;
         if (hs.opcode == 0xE8) {
             int32_t rel;
             std::memcpy(&rel, fn + offset + 1, sizeof(rel));
@@ -32,7 +32,7 @@ inline bool StubIsIcall(const uint8_t* stub, const char* icallSig) {
     while (offset < 64) {
         hde64s hs{};
         unsigned len = hde64_disasm(stub + offset, &hs);
-        if (len == 0 || len > 15) break;
+        if (len == 0 || len > 15 || (hs.flags & F_ERROR)) break;
         if (hs.opcode == 0x8D && hs.modrm == 0x0D) {   // lea rcx,[rip+disp32]
             int32_t disp;
             std::memcpy(&disp, stub + offset + len - 4, sizeof(disp));

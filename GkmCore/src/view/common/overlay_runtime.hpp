@@ -12,6 +12,8 @@ namespace D2dUI::OverlayRuntime {
 
 bool EnsureStarted();
 bool IsShuttingDown();
+bool HandleGameWindowMessage(UINT message, WPARAM wParam, LPARAM lParam);
+void Shutdown(bool isProcessTerminate);
 
 void PostTask(std::function<void()> task);
 void PostMainThreadTask(std::function<void()> task);

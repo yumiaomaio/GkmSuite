@@ -110,8 +110,9 @@ int ComputeGridColumnCount(const Rect& rect) {
 
 // Campus.Common.HifBackgroundAdjustView.AdjustUi
 void HifBgAdjust_AdjustUi_Hook(void* self, const MethodInfo* method) {
+    const bool adaptLandscape = LandscapeAnim::ShouldAdaptLandscape();
     const Rect rect = unity::GetRect(_offParentRect.Ref(self));
-    const int targetColumns = ComputeGridColumnCount(rect);
+    const int targetColumns = adaptLandscape ? ComputeGridColumnCount(rect) : kPortraitGridColumns;
     const int currentColumns = _offPosXCount.Read<int>(self);
     if (currentColumns > 0 && currentColumns != targetColumns) {
         _offPosXCount.Write<int>(self, targetColumns);
@@ -124,7 +125,7 @@ void HifBgAdjust_AdjustUi_Hook(void* self, const MethodInfo* method) {
     HifBgAdjust_AdjustUi_Orig(self, method);
 
     // Override onAdjustedUi callback's patternScale * logoScaleRatio scaling in landscape.
-    if (!LandscapeAnim::ShouldAdaptLandscape()) return;
+    if (!adaptLandscape) return;
 
     if (void* auditionView = unity::GetComponentInParent(self, &_clsHifAuditionView)) {
         LandscapeAnim::SetUniformScale(
@@ -165,12 +166,17 @@ void ApplyHifLoadingLayout(void* /*view*/, void* rootTransform, bool adaptLandsc
     const float cardScale = adaptLandscape ? kHifCardScale : 1.0f;
     const float messageScale = adaptLandscape ? kMessageScale : 1.0f;
 
-    if (void* decoHif = unity::FindDescendant(
-            rootTransform, {L"CanvasGroup", L"Background", L"Deco", L"AdvLoadingDecoPattern", L"DecoRoot", L"Hif"}
+    if (void* decoPattern = unity::FindDescendant(
+            rootTransform, {L"CanvasGroup", L"Background", L"Deco", L"AdvLoadingDecoPattern"}
         )) {
-        LandscapeAnim::SetAnchoredPositionX(
-            decoHif, adaptLandscape ? kHifDecoUltrawideOffsetX : 0.0f, L"HifLoading/DecoHif"
+        LandscapeAnim::ExtendAdvLoadingDecoPattern(
+            decoPattern, adaptLandscape, LandscapeAnim::kLandscapeDecoScale
         );
+        if (void* decoHif = unity::FindChild(LandscapeAnim::FindDecoRoot(decoPattern), L"Hif")) {
+            LandscapeAnim::SetAnchoredPositionX(
+                decoHif, adaptLandscape ? kHifDecoUltrawideOffsetX : 0.0f, L"HifLoading/DecoHif"
+            );
+        }
     }
 
     void* contentRoot = unity::FindDescendant(rootTransform, {L"CanvasGroup", L"UIContentRoot"});

@@ -5,7 +5,7 @@
  * Key Mechanisms:
  * - Camera Aspect Override: Hooks Camera.get_aspect and applies targetAspect to "Game3DManager"
  *   to eliminate 3D viewport pillarboxing.
- * - Focal Length Compensation: Scales Camera.set_focalLength_Injected based on (baseAspect / physAspect)
+ * - Focal Length Compensation: Scales Camera.set_focalLength_Injected based on (baseAspect / targetAspect)
  *   and LiveFocalStrength to keep character framing natural under wide FOV.
  * - SEH Protection & Restoration: Guards native camera invocations with __try/__except to prevent
  *   crashes during scene unload, and calls ResetAspect on exit to return control to Unity.
@@ -13,11 +13,6 @@
 
 #include "render/camera.hpp"
 #include "render/coordinator.hpp"
-#include "state/state_core.hpp"
-#include "state/lifecycle_state.hpp"
-#include "core/config/main.hpp"
-#include "render/vlsrp.hpp"
-#include "core/util/snapshot_map.hpp"
 #include "il2cpp/unity/object.hpp"
 #include "core/hook_registry.hpp"
 #include "core/util/log.hpp"
@@ -40,7 +35,6 @@ il2cpp::AutoMethod<ResetAspect_t> _fnResetAspect{&unity::classes::Camera, "Reset
 il2cpp::AutoMethod<SetAspect_t> _fnSetAspect{&unity::classes::Camera, "set_aspect", {"System.Single"}};
 
 // ==================== Internal State ====================
-SnapshotMap<float> origCameraAspects;
 std::atomic camHookEnabled{false};
 
 void* lastFocalCam = nullptr;
@@ -68,15 +62,9 @@ AutoHookIcall _regCameraFocalLen{
 
 // -------------------- Camera Aspect Override --------------------
 
-void StoreAspect(void* camera, float value) {
-    if (value > 1.0f) return;
-    origCameraAspects.Save(camera, value);
-}
-
 float ComputeOverriddenAspect(void* self, float origAspect, float targetAspect) {
     if (camHookEnabled.load(std::memory_order_relaxed) && unity::GetNativePtr(self) &&
         unity::GetName(self) == L"Game3DManager" && std::abs(origAspect - targetAspect) > 0.01f) {
-        StoreAspect(self, origAspect);
         _fnSetAspect(self, targetAspect, nullptr);
         log_write<kLog && kVerboseLog>(L"[cam] get_aspect override: {:.4f}->{:.4f}\n", origAspect, targetAspect);
         return targetAspect;
@@ -88,14 +76,12 @@ float ComputeOverriddenAspect(void* self, float origAspect, float targetAspect) 
 float Camera_GetAspect_Hook(void* self, const MethodInfo* method) {
     const float origAspect = Camera_GetAspect_Orig(self, method);
     if (!camHookEnabled.load(std::memory_order_relaxed)) return origAspect;
-    const float targetAspect = LifecycleState::IsLiveActive() ? GetCurrentLiveTargetAspect() : State::GetPhysAspect();
+    const float targetAspect = ResolveCameraTargetAspect();
     if (targetAspect <= 1.0f) return origAspect;
     return ComputeOverriddenAspect(self, origAspect, targetAspect);
 }
 
 // -------------------- Physical Camera Focal Compensation --------------------
-// Vertical FOV compensation for Unity Physical Camera when widescreen bars are removed:
-//   newFL = origFL / (1.0 + (baseAspect / targetAspect - 1.0) * live_focal_strength)
 
 // UnityEngine.Camera.set_focalLength_Injected
 void Camera_SetFocalLen_Hook(void* self, float value) {
@@ -103,23 +89,18 @@ void Camera_SetFocalLen_Hook(void* self, float value) {
     lastOrigFocal = value;
     float compensatedValue = value;
 
-    if (LifecycleState::IsLiveActive() && camHookEnabled.load(std::memory_order_relaxed) &&
-        Config::LiveFocalStrength > 0.001f) {
-        const float targetAspect = GetCurrentLiveTargetAspect();
-        if (targetAspect > 1.01f) {
-            const float baseAspect = VLSRP::GetLiveNativeAspect();
-            const float scale = 1.0f + (baseAspect / targetAspect - 1.0f) * Config::LiveFocalStrength;
-            if (scale > 0.01f) {
-                compensatedValue = value / scale;
-                if (std::abs(scale - lastLoggedScale) > 0.001f) {
-                    lastLoggedScale = scale;
-                    log_write<kLog>(
-                        L"[cam] focalLen compensation: scale={:.3f} (base={:.4f}, target={:.4f})\n", scale, baseAspect,
-                        targetAspect
-                    );
-                }
-            }
+    const FocalPolicy policy = ResolveFocalPolicy(camHookEnabled.load(std::memory_order_relaxed));
+    if (policy.scale > 0.01f && !policy.srcName.empty()) {
+        compensatedValue = value / policy.scale;
+        if (std::abs(policy.scale - lastLoggedScale) > 0.001f) {
+            lastLoggedScale = policy.scale;
+            log_write<kLog>(
+                L"[cam] {} focalLen compensation: scale={:.3f} (base={:.4f}, target={:.4f})\n", policy.srcName,
+                policy.scale, policy.baseAspect, policy.targetAspect
+            );
         }
+    } else {
+        lastLoggedScale = -1.0f;
     }
     Camera_SetFocalLen_Orig(self, compensatedValue);
 }
@@ -131,15 +112,6 @@ __declspec(noinline) void CallResetAspectSeh(void* camera) {
         _fnResetAspect(camera, nullptr);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-}
-
-__declspec(noinline) float ReadAspectSeh(float (*fn)(void*, const MethodInfo*), void* camera) {
-    float aspect = 0.0f;
-    __try {
-        aspect = fn(camera, nullptr);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return aspect;
 }
 
 __declspec(noinline) bool TryApplyFocalLenSeh(void* camera, float origFocal) {
@@ -158,6 +130,14 @@ void SafeRestoreCam(void* camera) {
     log_write<kLog && kVerboseLog>(L"[cam] restore cam={:p} name='{}' reset to default\n", camera, unity::GetName(camera));
 }
 
+bool IsLiveNativeCamera(void* nativeCam) {
+    if (!nativeCam) return false;
+    for (void* camera : unity::FindAllObjects(&unity::classes::Camera, true)) {
+        if (unity::GetNativePtr(camera) == nativeCam) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 // ==================== Public API ====================
@@ -171,27 +151,19 @@ bool IsAspectEnabled() {
 }
 
 void ApplyAspect() {
-    const float targetAspect = LifecycleState::IsLiveActive() ? GetCurrentLiveTargetAspect() : State::GetPhysAspect();
+    const float targetAspect = ResolveCameraTargetAspect();
     if (targetAspect <= 1.0f) return;
 
     for (void* camera : unity::FindAllObjects(&unity::classes::Camera)) {
         if (!camera) continue;
         if (unity::GetName(camera) == L"Game3DManager") {
-            StoreAspect(camera, ReadAspectSeh(Camera_GetAspect_Orig, camera));
             _fnSetAspect(camera, targetAspect, nullptr);
             log_write<kLog && kVerboseLog>(L"[cam] ApplyAspect override: ->{:.4f}\n", targetAspect);
         }
     }
 }
 
-void RestoreAspect(bool clearState) {
-    auto saved = origCameraAspects.Take();
-    if (!clearState) {
-        for (const auto& [camera, aspect] : saved) {
-            origCameraAspects.Save(camera, aspect);
-        }
-    }
-
+void RestoreAspect() {
     for (void* camera : unity::FindAllObjects(&unity::classes::Camera)) {
         if (!camera) continue;
         if (unity::GetName(camera) == L"Game3DManager") {
@@ -201,10 +173,9 @@ void RestoreAspect(bool clearState) {
 }
 
 void RefreshFocalLen() {
-    if (lastFocalCam && lastOrigFocal > 0.0f) {
-        if (!TryApplyFocalLenSeh(lastFocalCam, lastOrigFocal)) {
-            lastFocalCam = nullptr;
-        }
+    if (!lastFocalCam || lastOrigFocal <= 0.0f) return;
+    if (!IsLiveNativeCamera(lastFocalCam) || !TryApplyFocalLenSeh(lastFocalCam, lastOrigFocal)) {
+        ClearFocalCam();
     }
 }
 
@@ -213,7 +184,7 @@ void SyncLiveAspectAndFocal(bool enabled) {
     if (enabled) {
         ApplyAspect();
     } else {
-        RestoreAspect(true);
+        RestoreAspect();
     }
     lastLoggedScale = -1.0f;
     RefreshFocalLen();

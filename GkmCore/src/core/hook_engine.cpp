@@ -14,13 +14,17 @@
 #include "core/hook_engine.hpp"
 #include "core/hook_registry.hpp"
 #include "core/config/main.hpp"
+#include "core/plugin/plugin_manager.hpp"
 #include "core/util/event.hpp"
 #include "core/util/lang.hpp"
 #include "core/util/log.hpp"
 #include "core/util/platform.hpp"
 #include "core/util/startup_probe.hpp"
+#include "core/util/version.hpp"
 #include "il2cpp/api.hpp"
 #include "il2cpp/resolve.hpp"
+#include "view/common/overlay_runtime.hpp"
+#include "view/config/host.hpp"
 #include "view/dialog/notify_dialog.hpp"
 
 #include <atomic>
@@ -39,6 +43,7 @@ constexpr UINT WM_APP_APPLY_CONFIG = WM_APP + 1;
 
 int configParseFailures = 0;
 int dllMainFailures = 0;
+bool bootEnabled = false;
 std::atomic<bool> resolveFailAlerted{false};
 std::atomic<bool> gaPreallocated{false};
 
@@ -87,6 +92,23 @@ AutoHookNative _regSetWindowLongPtrW{
 // -------------------- Message Dispatcher --------------------
 
 LRESULT CALLBACK GameWndProcHook(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    if (!bootEnabled) {
+        if (D2dUI::OverlayRuntime::HandleGameWindowMessage(uMsg, wParam, lParam)) return 0;
+
+        if ((uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN) && !(lParam & (1LL << 30)) && wParam == VK_F12) {
+            if (GetKeyState(VK_CONTROL) & 0x8000) {
+                ConfigWindow_Open();
+            } else {
+                NotifyDialog::ShowNotice(Lang::Text::NoticeTitleSettings, Lang::Text::NoticeSettingsDisabled, Lang::Text::Ok);
+            }
+        } else if (uMsg == WM_DESTROY) {
+            HookEngine::Shutdown(false);
+        }
+
+        WNDPROC target = GameWndProc_Orig ? GameWndProc_Orig : UnityWndProc_Orig;
+        return CallWindowProcW(target, hWnd, uMsg, wParam, lParam);
+    }
+
     if (EventsFrozen()) {
         for (auto filter : MessageFilters()) {
             if (filter(uMsg, wParam, lParam)) return 0;
@@ -118,7 +140,7 @@ LRESULT CALLBACK GameWndProcHook(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
         HookEngine::WindowGeometryChanged.publish();
         break;
     case WM_SIZE:
-        if (Config::enabled && wParam != SIZE_MINIMIZED) {
+        if (bootEnabled && wParam != SIZE_MINIMIZED) {
             if (auto sink = ResizeSinkSlot()) {
                 sink(LOWORD(lParam), HIWORD(lParam));
             }
@@ -179,7 +201,7 @@ void* ResolveLoadLibraryExW() {
 
 HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags) {
     const HMODULE mod = LoadLibraryExW_Orig(lpLibFileName, hFile, dwFlags);
-    if (Config::enabled && mod && !gaPreallocated.load(std::memory_order_acquire) &&
+    if (bootEnabled && mod && !gaPreallocated.load(std::memory_order_acquire) &&
         !(dwFlags & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE))) {
         if (mod == GetModuleHandleW(L"GameAssembly.dll")) {
             TryPreallocateGameAssembly(mod);
@@ -283,7 +305,7 @@ LONG_PTR WINAPI SetWindowLongPtrW_Hook(HWND hWnd, int nIndex, LONG_PTR dwNewLong
         reinterpret_cast<void*>(GameWndProc_Orig)
     );
 
-    if (Config::enabled) {
+    if (bootEnabled) {
         for (auto sink : WindowAttachedSinks()) {
             sink();
         }
@@ -322,14 +344,24 @@ void HookEngine::AddMessageFilter(MessageFilter fn) {
 
 void HookEngine::Init() {
     configParseFailures = Config::LoadConfig();
+    bootEnabled = Config::enabled;
     log_init(Config::logEnabled);
     if (!Hooks::Initialize()) return;
+    if (!bootEnabled) {
+        dllMainFailures = Hooks::InstallNative(NativeHookPhase::DllMain, "SetWindowLongPtrW");
+        return;
+    }
     dllMainFailures = Hooks::InstallNative(NativeHookPhase::DllMain);
 }
 
 void HookEngine::Shutdown(bool isProcessTerminate) {
     StartupProbe::Shutdown(isProcessTerminate);
+    Version::Shutdown(isProcessTerminate);
     NotifyDialog::Shutdown(isProcessTerminate);
+    PluginManager::Shutdown(isProcessTerminate);
+    if (!bootEnabled) {
+        D2dUI::OverlayRuntime::Shutdown(isProcessTerminate);
+    }
     ShutdownRequested.publish(isProcessTerminate);
 }
 

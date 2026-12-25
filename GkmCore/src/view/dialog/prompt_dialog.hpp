@@ -96,7 +96,8 @@ enum class DialogHitArea
     CancelButton,
     OkButton,
     SingleButton,
-    ScrollArea
+    ScrollArea,
+    ScrollThumb
 };
 
 enum class PressedButton
@@ -154,12 +155,25 @@ public:
     PromptDialogEvents events;
 
 private:
+    struct ScrollbarMetrics
+    {
+        float trackTop = 0.0f;
+        float trackH = 0.0f;
+        float thumbTop = 0.0f;
+        float thumbH = 0.0f;
+        float maxThumbTop = 0.0f;
+        D2D1_RECT_F thumbRect{};
+        D2D1_RECT_F hitRect{};
+    };
+
     bool Draw(ID2D1DeviceContext* rt, D2D1_SIZE_F target);
     bool HandleInput(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     void UpdateLayout(ID2D1DeviceContext* rt, D2D1_SIZE_F target);
-    float MeasureContentHeight() const;
+    float ComputeDialogWidth(const PromptDialogProps& p, D2D1_SIZE_F area) const;
+    float MeasureContentHeight(float contentWidth) const;
     PromptDialogLayout ComputeLayout(const PromptDialogProps& p, D2D1_SIZE_F area, float contentHeight) const;
+    ScrollbarMetrics ComputeScrollbarMetrics() const;
     bool CanScroll() const { return maxScroll_ > 0.5f; }
 
     void EnsureBrushes(ID2D1DeviceContext* rt);
@@ -199,6 +213,7 @@ private:
     DialogHitArea hoverArea_ = DialogHitArea::None;
     PressedButton pressed_ = PressedButton::None;
     bool draggingScroll_ = false;
+    bool draggingThumb_ = false;
     float dragStartY_ = 0.0f;
     float dragStartScroll_ = 0.0f;
     bool layoutDirty_ = true;

@@ -11,15 +11,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <string_view>
 
 namespace LandscapeAnim {
 
+constexpr float kLogicalCanvasWidth = 1920.0f;
 constexpr float kLogicalCanvasHeight = 1080.0f;
 constexpr float kPortraitLogicalWidth = 1080.0f;
 constexpr float kPortraitLogicalHeight = 1920.0f;
 constexpr float kPortraitContentAspect = 0.75f;
 constexpr float kPortraitToLandscapeScale = kLogicalCanvasHeight / kPortraitLogicalHeight;
+// Geometric midpoint between 1.0 and 0.5625: avoids oversized portrait tiles without over-dense tiling on desktop.
+constexpr float kLandscapeDecoScale = 0.75f;
 constexpr float kUltrawideAspectThreshold = 2.2f;
 constexpr float kHifGradientUltrawideScale = 1.15f;
 constexpr float kBackdropEdgePadding = 120.0f;
@@ -31,25 +33,31 @@ struct UniTaskStub {
     uint64_t tokenAndPad;
 };
 
-struct ExtraDecoTileSpec {
-    std::wstring_view sourceName;
-    std::wstring_view cloneName;
-    const char* cloneNameUtf8;
-    unity::Vector2 anchoredPos;
-};
-
 inline bool ShouldAdaptLandscape() {
     return Config::enabled && State::GetPhysAspect() > 1.0f;
 }
 
-inline float ComputeCanvasAspect(void* rootTransform) {
+inline unity::Vector2 ComputeCanvasLogicalSize(void* rootTransform) {
     const unity::Rect rect = unity::GetRect(rootTransform);
-    if (rect.height > 0.0f) return rect.width / rect.height;
-    return std::max(State::GetPhysAspect(), 1.0f);
+    if (rect.width > 0.0f && rect.height > 0.0f) {
+        return {rect.width, rect.height};
+    }
+    const float aspect = std::max(State::GetPhysAspect(), 1.0f);
+    // LoadingCanvas uses CanvasScaler Expand mode (1920x1080 reference).
+    constexpr float kRefAspect = kLogicalCanvasWidth / kLogicalCanvasHeight;
+    if (aspect >= kRefAspect) {
+        return {kLogicalCanvasHeight * aspect, kLogicalCanvasHeight};
+    }
+    return {kLogicalCanvasWidth, kLogicalCanvasWidth / aspect};
+}
+
+inline float ComputeCanvasAspect(void* rootTransform) {
+    const unity::Vector2 size = ComputeCanvasLogicalSize(rootTransform);
+    return (size.y > 0.0f) ? (size.x / size.y) : std::max(State::GetPhysAspect(), 1.0f);
 }
 
 inline float ComputeCanvasLogicalWidth(void* rootTransform) {
-    return kLogicalCanvasHeight * ComputeCanvasAspect(rootTransform);
+    return ComputeCanvasLogicalSize(rootTransform).x;
 }
 
 inline bool SetScaleIfChanged(void* transform, const unity::Vector3& target, const wchar_t* tag = nullptr) {
@@ -111,122 +119,24 @@ inline bool SetAnchoredPositionX(void* rectTransform, float posX, const wchar_t*
     return true;
 }
 
-inline void EnsureClonedDecoTile(void* containerTransform, const ExtraDecoTileSpec& spec, bool active) {
-    void* tileTransform = unity::FindChild(containerTransform, spec.cloneName);
-    if (!tileTransform) {
-        void* sourceTransform = unity::FindChild(containerTransform, spec.sourceName);
-        void* sourceGo = unity::GetGameObject(sourceTransform);
-        void* clonedGo = unity::Instantiate(sourceGo);
-        if (!clonedGo) return;
-
-        unity::SetName(clonedGo, spec.cloneNameUtf8);
-        tileTransform = unity::GetGameObjectTransform(clonedGo);
-        if (!tileTransform) return;
-
-        unity::SetParent(tileTransform, containerTransform, false);
-        unity::SetAnchoredPosition(tileTransform, spec.anchoredPos);
-    }
-
-    unity::SetGameObjectActive(unity::GetGameObject(tileTransform), active);
-}
-
-inline void ExtendAdvLoadingDecoPattern(void* decoPatternRoot, bool adaptLandscape) {
-    constexpr float kNormalStepX = 1504.4f;
-    constexpr float kNormalBaseX = 36.0f;
-    constexpr float kNormalTopY = -362.0f;
-    constexpr float kNormalBotY = -3370.0f;
-    constexpr float kHifStepX = 2048.0f;
-    constexpr float kHifY = 1024.0f;
-
-    void* decoRoot = unity::FindChild(decoPatternRoot, L"DecoRoot");
-    if (!decoRoot) return;
-
-    // Some prefabs (e.g., LiveTransitionLoading) already include a left-side Normal tile column.
-    if (void* normalRoot = unity::FindChild(decoRoot, L"Normal")) {
-        if (!unity::FindChild(normalRoot, L"AdvLoadingDeco (5)")) {
-            constexpr ExtraDecoTileSpec kNormalLeftExtras[] = {
-                {L"AdvLoadingDeco (4)",
-                 L"GkmExtraNormalTopL",
-                 "GkmExtraNormalTopL",
-                 {kNormalBaseX - kNormalStepX, kNormalTopY}},
-                {L"AdvLoadingDeco (3)",
-                 L"GkmExtraNormalBotL",
-                 "GkmExtraNormalBotL",
-                 {kNormalBaseX - kNormalStepX, kNormalBotY}},
-                {L"AdvLoadingDeco (4)",
-                 L"GkmExtraNormalTopL2",
-                 "GkmExtraNormalTopL2",
-                 {kNormalBaseX - 2.0f * kNormalStepX, kNormalTopY}},
-                {L"AdvLoadingDeco (3)",
-                 L"GkmExtraNormalBotL2",
-                 "GkmExtraNormalBotL2",
-                 {kNormalBaseX - 2.0f * kNormalStepX, kNormalBotY}},
-            };
-            for (const auto& spec : kNormalLeftExtras) {
-                EnsureClonedDecoTile(normalRoot, spec, adaptLandscape);
-            }
-        }
-        constexpr ExtraDecoTileSpec kNormalRightExtras[] = {
-            {L"AdvLoadingDeco (1)",
-             L"GkmExtraNormalTopR",
-             "GkmExtraNormalTopR",
-             {kNormalBaseX + 2.0f * kNormalStepX, kNormalTopY}},
-            {L"AdvLoadingDeco (2)",
-             L"GkmExtraNormalBotR",
-             "GkmExtraNormalBotR",
-             {kNormalBaseX + 2.0f * kNormalStepX, kNormalBotY}},
-        };
-        for (const auto& spec : kNormalRightExtras) {
-            EnsureClonedDecoTile(normalRoot, spec, adaptLandscape);
-        }
-    }
-
-    if (void* hifRoot = unity::FindChild(decoRoot, L"Hif")) {
-        constexpr ExtraDecoTileSpec kHifExtras[] = {
-            {L"AdvHifLoadingDeco", L"GkmExtraHifBotL", "GkmExtraHifBotL", {-kHifStepX, -kHifY}},
-            {L"AdvHifLoadingDeco (2)", L"GkmExtraHifTopL", "GkmExtraHifTopL", {-kHifStepX, kHifY}},
-            {L"AdvHifLoadingDeco", L"GkmExtraHifBotR", "GkmExtraHifBotR", {2.0f * kHifStepX, -kHifY}},
-            {L"AdvHifLoadingDeco (2)", L"GkmExtraHifTopR", "GkmExtraHifTopR", {2.0f * kHifStepX, kHifY}},
-        };
-        for (const auto& spec : kHifExtras) {
-            EnsureClonedDecoTile(hifRoot, spec, adaptLandscape);
-        }
-    }
-}
-
-// Expand -45 deg rotated HifGradientColor stripes when ultrawide diagonals exceed 2500 px width.
-inline void
-ApplyHifGradientUltrawide(void* loadingBgColorView, float canvasAspect, bool adaptLandscape, const wchar_t* tag) {
-    const float gradientScale =
-        (adaptLandscape && canvasAspect > kUltrawideAspectThreshold) ? kHifGradientUltrawideScale : 1.0f;
-    SetUniformScale(unity::FindDescendant(loadingBgColorView, {L"HifGradientColor", L"Root"}), gradientScale, tag);
-}
-
-inline void ExpandOutRootBars(void* outRoot, float canvasWidth, bool adaptLandscape, const wchar_t* tag) {
-    constexpr float kOutRootBaseWidth = 1500.0f;
-    if (!outRoot) return;
-
-    const float barWidth =
-        adaptLandscape ? std::max(kOutRootBaseWidth, canvasWidth + kBackdropEdgePadding) : kOutRootBaseWidth;
-    for (const wchar_t* branchName : {L"Upper", L"Under"}) {
-        void* branchRoot = unity::FindDescendant(outRoot, {branchName, L"Root"});
-        SetSizeDeltaX(unity::FindChild(branchRoot, L"White1"), barWidth, tag);
-        SetSizeDeltaX(unity::FindChild(branchRoot, L"Gradient"), barWidth, tag);
-        SetSizeDeltaX(unity::FindChild(branchRoot, L"White2"), barWidth, tag);
-    }
-}
-
 inline float ScaleContentAreaToFitHeight(
-    void* measureTarget, void* scaleTarget, bool adaptLandscape, float fallbackHeight, const wchar_t* tag
+    void* measureTarget, void* scaleTarget, bool adaptLandscape, float fallbackHeight, const wchar_t* tag,
+    float canvasHeight = kLogicalCanvasHeight
 ) {
     if (!measureTarget || !scaleTarget) return 1.0f;
 
     const unity::Rect rect = unity::GetRect(measureTarget);
     const float containerHeight = (rect.height > 0.0f) ? rect.height : fallbackHeight;
-    const float scale = adaptLandscape ? std::min(1.0f, kLogicalCanvasHeight / containerHeight) : 1.0f;
+    const float scale = adaptLandscape ? std::min(1.0f, canvasHeight / containerHeight) : 1.0f;
     SetUniformScale(scaleTarget, scale, tag);
     return scale;
 }
+
+// Shared multi-TU background/transition helpers (implemented in anim_utils.cpp).
+void* FindDecoRoot(void* decoPatternRoot);
+void ExtendAdvLoadingDecoPattern(void* decoPatternRoot, bool adaptLandscape, float landscapeDecoScale = 1.0f);
+void ApplyHifGradientUltrawide(void* loadingBgColorView, float canvasAspect, bool adaptLandscape, const wchar_t* tag);
+void ExpandOutRootBars(void* outRoot, unity::Vector2 canvasSize, bool adaptLandscape, const wchar_t* tag);
 
 template <void (*ApplyFn)(void* view, void* rootTransform, bool adaptLandscape)> struct LoadingOnShowHook {
     static inline UniTaskStub* (*Orig)(

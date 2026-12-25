@@ -42,9 +42,9 @@ struct CommandMessage {
 
 LiveBarHost::State BuildBaseHudState() {
     const auto track = Metadata::GetCurrent(GetCurrentPresenter());
-    int rtWidth = 0;
-    int rtHeight = 0;
-    Render::VLSRP::GetRenderTargetSize(rtWidth, rtHeight);
+    const auto rtSize = Render::VLSRP::GetRenderTargetSize();
+    const int rtWidth = rtSize ? rtSize->width : 0;
+    const int rtHeight = rtSize ? rtSize->height : 0;
 
     const auto photoOpts = Render::LivePhoto::GetOptions();
 
@@ -169,10 +169,8 @@ void DispatchCommand(const CommandMessage& cmd) {
     }
     case Command::SetSupersample: {
         const float ratio = static_cast<float>(cmd.value);
-        Config::liveSupersampleRatio = ratio;
-        Config::SaveConfig();
         log_write<true>(L"[playback] Command: Set Live Supersample Ratio -> {:.2f}x\n", ratio);
-        Render::VLSRP::UpdateRenderTarget();
+        Render::SetLiveSupersample(ratio, true);
         PublishState();
         break;
     }

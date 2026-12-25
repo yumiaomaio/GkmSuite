@@ -30,11 +30,16 @@ il2cpp::AutoClass _clsLiveScenePresenter{"LiveScenePresenter", "Campus.Live", "A
 il2cpp::AutoClass _clsLiveMgr{"LiveManager", "Campus.ADV", "ADV.Runtime"};
 il2cpp::AutoClass _clsUIMgr{"UIManager", "Campus.ADV", "ADV.Runtime"};
 
+il2cpp::AutoField _offAdvEngineType{&_clsAdvEngine, "_engineType"};
+
 // ==================== Hook Declarations & Orig ====================
 
 // -------------------- ADV Hook Declarations --------------------
 void AdvEngine_OnPlay_Hook(void* self, const MethodInfo* method);
 decltype(&AdvEngine_OnPlay_Hook) AdvEngine_OnPlay_Orig = nullptr;
+
+void AdvEngine_OnStop_Hook(void* self, const MethodInfo* method);
+decltype(&AdvEngine_OnStop_Hook) AdvEngine_OnStop_Orig = nullptr;
 
 void VerticalAdv_OnPlay_Hook(void* self, const MethodInfo* method);
 decltype(&VerticalAdv_OnPlay_Hook) VerticalAdv_OnPlay_Orig = nullptr;
@@ -74,6 +79,7 @@ decltype(&UIManager_ToggleHorizontalVideoMode_Hook) UIManager_ToggleHorizontalVi
 
 // -------------------- ADV Hook Registration --------------------
 AutoHookMethod _regAdvEngineOnPlay{&_clsAdvEngine, "OnPlay", 0, AdvEngine_OnPlay_Hook, &AdvEngine_OnPlay_Orig};
+AutoHookMethod _regAdvEngineOnStop{&_clsAdvEngine, "OnStop", 0, AdvEngine_OnStop_Hook, &AdvEngine_OnStop_Orig};
 AutoHookMethod _regVerticalAdvOnPlay{&_clsVerticalAdv, "OnPlay", 0, VerticalAdv_OnPlay_Hook, &VerticalAdv_OnPlay_Orig};
 AutoHookMethod _regAdvPresenterBasePlay{
     &_clsAdvPresenterBase, "Play", 0, AdvPresenterBase_Play_Hook, &AdvPresenterBase_Play_Orig
@@ -129,7 +135,21 @@ AutoHookMethod _regUIManagerToggleHorizontalVideoMode{
 void AdvEngine_OnPlay_Hook(void* self, const MethodInfo* method) {
     log_write<kLog && kVerboseLog>(L"[events] ADVEngine.OnPlay\n");
     AdvEngine_OnPlay_Orig(self, method);
-    LifecycleState::EnterAdv(nullptr, false, L"ADVEngine.OnPlay");
+    const int32_t* engineTypePtr = _offAdvEngineType.Ptr<int32_t>(self);
+    const bool isHorizontal = (engineTypePtr && *engineTypePtr == 0);
+    void* const owner =
+        (LifecycleState::IsAdvActive() && LifecycleState::IsHorizontalAdvActive() == isHorizontal)
+            ? LifecycleState::GetAdvPresenter()
+            : nullptr;
+    LifecycleState::EnterAdv(owner, isHorizontal, L"ADVEngine.OnPlay");
+    LifecycleState::AdvEnginePlayed.publish(self);
+}
+
+// Campus.ADV.ADVEngine.OnStop
+void AdvEngine_OnStop_Hook(void* self, const MethodInfo* method) {
+    log_write<kLog && kVerboseLog>(L"[events] ADVEngine.OnStop\n");
+    LifecycleState::AdvEngineStopped.publish(self);
+    AdvEngine_OnStop_Orig(self, method);
 }
 
 // Campus.Common.VerticalAdvPresenter.OnPlay
@@ -170,17 +190,24 @@ void AdvPresenterBase_Stop_Hook(void* self, const MethodInfo* method) {
         );
         return;
     }
+    log_write<kLog && kVerboseLog>(L"[events] ADV exit via Stop self={:p} session={}\n", self, activeSession);
     LifecycleState::ExitAdv(self);
 }
 
 // Campus.Common.AdvPresenterBaseExtensions.OnEndAsync
 void* AdvPresenterBaseExt_OnEndAsync_Hook(void* advPresenter, void* cancellationToken, const MethodInfo* method) {
-    log_write<kLog && kVerboseLog>(L"[events] AdvPresenterBaseExt.OnEndAsync()\n");
     void* baseOwner = LifecycleState::GetAdvPresenter();
     if (baseOwner && advPresenter != baseOwner) {
-        log_write<kLog && kVerboseLog>(L"[events] OnEndAsync ignored: stale presenter\n");
+        log_write<kLog && kVerboseLog>(
+            L"[events] OnEndAsync ignored: stale presenter self={:p} owner={:p} session={}\n", advPresenter,
+            baseOwner, LifecycleState::GetAdvSession()
+        );
         return AdvPresenterBaseExt_OnEndAsync_Orig(advPresenter, cancellationToken, method);
     }
+    log_write<kLog && kVerboseLog>(
+        L"[events] ADV exit via OnEndAsync (pre-Orig) self={:p} owner={:p} session={}\n", advPresenter, baseOwner,
+        LifecycleState::GetAdvSession()
+    );
     LifecycleState::ExitAdv(advPresenter);
     return AdvPresenterBaseExt_OnEndAsync_Orig(advPresenter, cancellationToken, method);
 }

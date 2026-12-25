@@ -8,9 +8,9 @@
  * - Engine Blit Pass Constraint (`pass = -1`): When blitting without a custom material, `pass` must be `-1`
  *   to trigger `Internal-BlitCopy.shader` and upload scale/offset to `_MainTex_ST` (pass 0/1 produces black output).
  * - Target RT Resolution Clamping: Adjusts capture RenderTexture aspect and clamps max dimension to session
- * `maxResolution`.
- * - Stale RT Cache Invalidation: Destroys cached `MultiCapturePresenter._renderTexture` when aspect mode changes to
- * prevent dimension mismatch.
+ *   `maxResolution`.
+ * - Stale RT Cache Invalidation: Destroys cached `MultiCapturePresenter._renderTexture` on VLSRP render target
+ *   rebuilds to prevent dimension mismatch.
  */
 
 #include "render/live_photo.hpp"
@@ -20,7 +20,6 @@
 #include "state/state_core.hpp"
 #include "state/lifecycle_state.hpp"
 #include "core/config/main.hpp"
-#include "core/hook_engine.hpp"
 #include "il2cpp/types.hpp"
 #include "il2cpp/unity/classes.hpp"
 #include "il2cpp/unity/object.hpp"
@@ -141,8 +140,7 @@ AutoHookMethod _regExec{
 
 // -------------------- Blit Rendering Routines --------------------
 
-// Blit_Identifier with pass=-1 applies UV transform src_uv = dest_uv * scale + offset.
-// Crop computes scale <= 1.0 (inner cut); Clamp computes scale > 1.0 (edge pixel stretch).
+// UV transform for pass=-1: src_uv = dest_uv * scale + offset.
 void ApplyFittedBlit(
     void* self, void* contextRaw, float sourceAspect, float destAspect, int32_t destWidth, int32_t destHeight,
     bool isClamp
@@ -216,13 +214,12 @@ void VLCapturePass_Execute_Hook(void* self, void* contextRaw, void* renderingDat
     }
 
     float physAspect = State::GetPhysAspect();
-    if (physAspect <= 0.01f || std::isnan(physAspect)) physAspect = 16.0f / 9.0f;
+    if (physAspect <= 0.01f || std::isnan(physAspect)) physAspect = kAspect16_9;
     const float baseAspect = VLSRP::GetLiveNativeAspect();
     const bool isExpanded = Camera::IsAspectEnabled();
-    int rtWidth = 0;
-    int rtHeight = 0;
-    const float sourceAspect = (VLSRP::GetRenderTargetSize(rtWidth, rtHeight) && rtHeight > 0)
-        ? (static_cast<float>(rtWidth) / static_cast<float>(rtHeight))
+    const auto rtSize = VLSRP::GetRenderTargetSize();
+    const float sourceAspect = (rtSize && rtSize->height > 0)
+        ? (static_cast<float>(rtSize->width) / static_cast<float>(rtSize->height))
         : (isExpanded ? GetCurrentLiveTargetAspect() : baseAspect);
     const float desiredAspect = DetermineDesiredAspect(sourceAspect, physAspect);
 
@@ -238,7 +235,7 @@ void VLCapturePass_Execute_Hook(void* self, void* contextRaw, void* renderingDat
     float destAspect = static_cast<float>(destWidth) / destHeight;
 
     const auto photoOpts = GetOptions();
-    const int fitMode = photoOpts.fitMode; // 0=Crop, 1=Clamp
+    const int fitMode = photoOpts.fitMode;
 
     log_write<kLog>(
         L"[photo] Execute: expanded={} physAspect={:.4f} base={:.4f} sourceAspect={:.4f} desiredAspect={:.4f} RT={}x{} "
@@ -250,7 +247,6 @@ void VLCapturePass_Execute_Hook(void* self, void* contextRaw, void* renderingDat
     int32_t newHeight = destHeight;
     if (std::abs(destAspect - desiredAspect) > 0.01f) {
         if (fitMode == 0) {
-            // Crop: shrink excess dimension for full-bleed.
             if (desiredAspect > destAspect) {
                 newWidth = destWidth;
                 newHeight = static_cast<int32_t>(std::round(destWidth / desiredAspect));
@@ -259,7 +255,6 @@ void VLCapturePass_Execute_Hook(void* self, void* contextRaw, void* renderingDat
                 newWidth = static_cast<int32_t>(std::round(destHeight * desiredAspect));
             }
         } else {
-            // Clamp: expand dimension to preserve 100% of screen.
             if (desiredAspect > destAspect) {
                 newHeight = destHeight;
                 newWidth = static_cast<int32_t>(std::round(destHeight * desiredAspect));
@@ -270,7 +265,6 @@ void VLCapturePass_Execute_Hook(void* self, void* contextRaw, void* renderingDat
         }
     }
 
-    // <= 0 disables the cap.
     const int32_t maxLimit = photoOpts.maxResolution;
     if (maxLimit > 0) {
         const int32_t maxEdge = std::max(newWidth, newHeight);
@@ -335,8 +329,7 @@ void ResetCaptureTexture() {
 }
 
 AutoInit _subPhotoLiveExpand{[] {
-    LiveExpandModeChanged.subscribe([](LiveExpandMode) { ResetCaptureTexture(); });
-    HookEngine::ConfigChanged.subscribe([] { ResetCaptureTexture(); });
+    VLSRP::RenderTargetChanged.subscribe([] { ResetCaptureTexture(); });
 }};
 
 } // namespace
@@ -379,7 +372,7 @@ AspectMode ResolveAspectMode(float physAspect) {
     case Lock21_9:
         return AspectMode::Lock21_9;
     case Fill:
-        if (!(physAspect > 0.01f)) physAspect = 16.0f / 9.0f;
+        if (!(physAspect > 0.01f)) physAspect = kAspect16_9;
         return (physAspect >= 2.05f) ? AspectMode::Lock21_9 : AspectMode::Lock16_9;
     }
     return AspectMode::Native;
@@ -401,9 +394,9 @@ int GetEffectiveRatio() {
 float DetermineDesiredAspect(float sourceAspect, float physAspect) {
     switch (ResolveAspectMode(physAspect)) {
     case AspectMode::Lock16_9:
-        return 16.0f / 9.0f;
+        return kAspect16_9;
     case AspectMode::Lock21_9:
-        return 2.35f;
+        return kAspect21_9;
     case AspectMode::FollowScreen:
         return sourceAspect;
     default:
