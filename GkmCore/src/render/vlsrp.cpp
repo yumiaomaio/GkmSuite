@@ -3,8 +3,8 @@
  * @brief Universal Render Pipeline render target and resolution management for widescreen adaptation.
  *
  * Key Mechanisms:
- * - Direct Resolution Interception: Hooks VLUtility.GetLimitedResolution (5- and 6-parameter overloads),
- *   avoiding legacy sentinel parameter spoofing and preventing infinite RenderTexture reconstruction loops.
+ * - Direct Resolution Interception: Hooks VLUtility.GetLimitedResolution (5- and 6-parameter overloads)
+ *   to compute final RT dimensions directly without recursive RenderTexture rebuilds.
  * - Dynamic RT Sizing: Computes RT dimensions per scene state (LiveExpandMode, AdvExpand, OutGame) multiplied
  *   by supersample ratios, strictly even-aligned for GPU/encoder compatibility.
  * - RenderScale Normalization: Clamps UniversalAdditionalCameraData.m_RenderScale to 1.0f to avoid compounding.
@@ -36,17 +36,10 @@ using unity::Vector2;
 constexpr bool kLog = true;
 constexpr int kHardwareMaxTextureEdge = 16384;
 constexpr int kMinRenderTargetEdge = 128;
-constexpr float kAspect16_9 = 16.0f / 9.0f;
-constexpr float kAspect21_9 = 2.35f;
 
 struct ValueTupleIntInt {
     int32_t Item1; // width
     int32_t Item2; // height
-};
-
-struct TargetResolution {
-    int width = kMinRenderTargetEdge;
-    int height = kMinRenderTargetEdge;
 };
 
 struct ResolutionLogState {
@@ -80,7 +73,6 @@ il2cpp::AutoMethod<UpdateRTFn_t> _fnVLSRP_UpdateRT{&_clsVLSRP, "UpdateRenderTarg
 // ==================== Internal State ====================
 void* activeVLSRP = nullptr;
 float liveNativeAspect = kAspect21_9;
-// Bounds mirror record::kLiveTargetShortEdgeMin/Max.
 std::atomic temporaryTargetShortEdge{0};
 ResolutionLogState lastLoggedResolution{};
 
@@ -140,12 +132,12 @@ void VLSRPCamera_UpdateRT_Hook(void* self, const MethodInfo* method) {
         }
     }
     VLSRPCamera_UpdateRT_Orig(self, method);
-    LiveRenderTargetChanged.publish();
+    RenderTargetChanged.publish();
 }
 
 // -------------------- Resolution Calculation --------------------
 
-TargetResolution ClampTargetResolution(int width, int height) {
+TargetSize ClampTargetResolution(int width, int height) {
     constexpr int kCap = kHardwareMaxTextureEdge & ~1;
     int w = std::max<int>(1, width);
     int h = std::max<int>(1, height);
@@ -167,7 +159,7 @@ TargetResolution ClampTargetResolution(int width, int height) {
     return {alignEvenClamped(w), alignEvenClamped(h)};
 }
 
-TargetResolution ComputeRawTargetSize(
+TargetSize ComputeRawTargetSize(
     float clientWidth, float clientHeight, float scale, int absoluteShortEdge, const ResolutionPolicy& policy
 ) {
     if (absoluteShortEdge > 0) {
@@ -186,7 +178,6 @@ TargetResolution ComputeRawTargetSize(
         };
     }
 
-    // Native aspect letterboxed inside the window
     float baseHeight = clientHeight * scale;
     float baseWidth = baseHeight * policy.targetAspect;
     if (baseWidth > clientWidth * scale) {
@@ -197,7 +188,7 @@ TargetResolution ComputeRawTargetSize(
 }
 
 void LogResolutionIfChanged(
-    const TargetResolution& res, const ResolutionPolicy& policy, float scale, int absoluteShortEdge
+    const TargetSize& res, const ResolutionPolicy& policy, float scale, int absoluteShortEdge
 ) {
     if (res.width == lastLoggedResolution.width && res.height == lastLoggedResolution.height &&
         policy.shouldExpand == lastLoggedResolution.expand && policy.srcName == lastLoggedResolution.src &&
@@ -229,8 +220,8 @@ ComputeTargetResolution(int32_t screenWidth, int32_t screenHeight, const std::op
     const ResolutionPolicy policy = ResolveResolutionPolicy(physAspect);
     const float scale = std::sqrt(policy.supersampleRatio);
     const int absoluteShortEdge = policy.isLive ? temporaryTargetShortEdge.load(std::memory_order_relaxed) : 0;
-    const TargetResolution raw = ComputeRawTargetSize(clientWidth, clientHeight, scale, absoluteShortEdge, policy);
-    const TargetResolution clamped = ClampTargetResolution(raw.width, raw.height);
+    const TargetSize raw = ComputeRawTargetSize(clientWidth, clientHeight, scale, absoluteShortEdge, policy);
+    const TargetSize clamped = ClampTargetResolution(raw.width, raw.height);
 
     LogResolutionIfChanged(clamped, policy, scale, absoluteShortEdge);
     return {clamped.width, clamped.height};
@@ -294,26 +285,22 @@ void* ActiveCameraController() {
     return activeVLSRP;
 }
 
-bool GetRenderTargetSize(int& width, int& height) {
-    width = 0;
-    height = 0;
+std::optional<TargetSize> GetRenderTargetSize() {
     void* controller = activeVLSRP;
     if (!unity::GetNativePtr(controller)) {
         activeVLSRP = nullptr;
-        return false;
+        return std::nullopt;
     }
     void* target = _offVLSRPTarget.Ref<void>(controller);
-    if (!unity::GetNativePtr(target)) return false;
+    if (!unity::GetNativePtr(target)) return std::nullopt;
 
     const int32_t texWidth = _fnTexWidth(target, nullptr);
     const int32_t texHeight = _fnTexHeight(target, nullptr);
-    if (texWidth <= 0 || texHeight <= 0) return false;
-    width = texWidth;
-    height = texHeight;
-    return true;
+    if (texWidth <= 0 || texHeight <= 0) return std::nullopt;
+    return TargetSize{.width = texWidth, .height = texHeight};
 }
 
-bool EstimateLandscapeSize(float supersampleRatio, int& width, int& height) {
+std::optional<TargetSize> EstimateLandscapeSize(float supersampleRatio) {
     RECT monRc{};
     int rawW = 0;
     int rawH = 0;
@@ -325,17 +312,14 @@ bool EstimateLandscapeSize(float supersampleRatio, int& width, int& height) {
         rawW = client->width;
         rawH = client->height;
     }
-    if (rawW <= 0 || rawH <= 0) return false;
+    if (rawW <= 0 || rawH <= 0) return std::nullopt;
 
     const float scale = std::sqrt(std::max<float>(1.0f, supersampleRatio));
     const auto [minEdge, maxEdge] = std::minmax(rawW, rawH);
-    const TargetResolution res = ClampTargetResolution(
+    return ClampTargetResolution(
         static_cast<int>(std::round(static_cast<float>(maxEdge) * scale)),
         static_cast<int>(std::round(static_cast<float>(minEdge) * scale))
     );
-    width = res.width;
-    height = res.height;
-    return true;
 }
 
 // -------------------- Live Native Aspect --------------------

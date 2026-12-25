@@ -16,6 +16,7 @@
 #include <windows.h>
 
 #include <ctime>
+#include <cwchar>
 #include <string>
 
 HINSTANCE moduleHandle = nullptr;
@@ -23,6 +24,21 @@ HINSTANCE moduleHandle = nullptr;
 namespace {
 
 constexpr bool kLog = true;
+bool isTargetProcess = false;
+
+bool IsTargetProcess() {
+    wchar_t modulePath[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return false;
+
+    const wchar_t* base = modulePath;
+    for (const wchar_t* p = modulePath; *p; ++p) {
+        if (*p == L'\\' || *p == L'/') {
+            base = p + 1;
+        }
+    }
+    return _wcsicmp(base, L"gakumas.exe") == 0;
+}
 
 std::wstring GetLinkTimestamp() {
     const auto base = reinterpret_cast<uintptr_t>(moduleHandle);
@@ -51,17 +67,26 @@ int __stdcall DllMain(HINSTANCE dllModule, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         moduleHandle = dllModule;
 
-        wchar_t moduleName[MAX_PATH]{};
-        GetModuleFileNameW(nullptr, moduleName, MAX_PATH);
-        if (!std::wstring_view(moduleName).contains(L"gakumas.exe")) return 1;
+        if (!IsTargetProcess()) return 1;
+        isTargetProcess = true;
+
+        HMODULE pinned = nullptr;
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(dllModule), &pinned
+        );
 
         HookEngine::Init();
         log_write<kLog>(L"[hook] Gakumas Minimal Hook Loaded! (link={})\n", GetLinkTimestamp());
         Config::main.DumpToLog();
         Config::camera.DumpToLog();
     } else if (reason == DLL_PROCESS_DETACH) {
-        HookEngine::Shutdown(reserved != nullptr);
-        log_shutdown();
+        if (!isTargetProcess) return 1;
+        const bool isProcessTerminate = (reserved != nullptr);
+        HookEngine::Shutdown(isProcessTerminate);
+        if (!isProcessTerminate) {
+            log_shutdown();
+        }
     }
     return 1;
 }

@@ -22,6 +22,13 @@ struct Rect {
     float height;
 };
 
+struct Color {
+    float r;
+    float g;
+    float b;
+    float a;
+};
+
 // UnityEngine.Object stores its native C++ counterpart pointer (m_CachedPtr) at offset 0x10.
 template <typename NativeT = void> NativeT* GetNativePtr(const void* obj) {
     if (!obj) return nullptr;

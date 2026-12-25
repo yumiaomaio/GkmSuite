@@ -4,25 +4,23 @@
  *
  * Key Mechanisms:
  * - AspectRatioFitter Override: Dynamically locates enabled AspectRatioFitters in Live scenes
- *   and sets their aspect ratio to physical window aspect when LiveExpand is active.
+ *   and sets their aspect ratio to targetAspect when LiveExpand is active.
  * - Snapshot Restoration: Stores original aspect ratios in SnapshotMap for clean recovery on exit.
  */
 
-#include "landscape/layout/live.hpp"
+#include "render/coordinator.hpp"
 #include "state/lifecycle_state.hpp"
+#include "core/config/main.hpp"
+#include "core/hook_registry.hpp"
+#include "core/util/log.hpp"
 #include "core/util/snapshot_map.hpp"
 #include "il2cpp/unity/object.hpp"
 #include "il2cpp/unity/transform.hpp"
-#include "core/hook_registry.hpp"
-#include "core/util/log.hpp"
-#include "core/config/main.hpp"
-#include "render/coordinator.hpp"
 
 #include <windows.h>
 #include <cmath>
 #include <unordered_set>
 
-namespace Layout::Live {
 namespace {
 
 // ==================== Constants & Types ====================
@@ -48,7 +46,11 @@ SnapshotMap<float> origFitterAspect;
 
 // ==================== Implementation & Slices ====================
 
-// -------------------- Component State Helper --------------------
+// -------------------- Component Helpers --------------------
+
+bool IsNativeLiveAspect(float aspect) {
+    return std::abs(aspect - Render::kAspect21_9) < 0.05f || std::abs(aspect - Render::kAspect16_9) < 0.03f;
+}
 
 bool IsComponentActiveAndEnabled(void* component) {
     if (!component) return false;
@@ -69,55 +71,7 @@ __declspec(noinline) bool RestoreAspectRatioSafely(void* fitter, float aspect) {
     }
 }
 
-} // namespace
-
-// ==================== Public API ====================
-
-void Apply() {
-    if (Config::LiveExpandMode == Render::LiveExpandMode::Native) {
-        Restore();
-        return;
-    }
-    const float targetAspect = Render::GetCurrentLiveTargetAspect();
-    if (targetAspect <= 1.0f) return;
-    if (!LifecycleState::IsLiveActive()) return;
-
-    auto fitters = unity::FindAllObjects(&_clsAspectFitter);
-
-    std::unordered_set<void*> activeFitters;
-    for (void* fitter : fitters) {
-        if (!IsComponentActiveAndEnabled(fitter)) continue;
-        activeFitters.insert(fitter);
-
-        const float currentAspect = _fnGetAspectRatio(fitter, nullptr);
-        const bool isNativeAspect =
-            (std::abs(currentAspect - 2.35f) < 0.05f) || (std::abs(currentAspect - (16.0f / 9.0f)) < 0.03f);
-
-        if (isNativeAspect || origFitterAspect.Contains(fitter)) {
-            if (std::abs(currentAspect - targetAspect) <= 0.01f) continue;
-            origFitterAspect.SaveIfMissing(fitter, currentAspect);
-            _fnSetAspectRatio(fitter, targetAspect, nullptr);
-            log_write<kLog>(
-                L"[live] Widescreen AspectRatioFitter {:p} aspect {:.4f}->{:.4f}\n", fitter, currentAspect, targetAspect
-            );
-        }
-    }
-
-    origFitterAspect.Prune([&](void* fitter, float&) -> bool {
-        if (!activeFitters.contains(fitter)) return false;
-        const float currentAspect = _fnGetAspectRatio(fitter, nullptr);
-        const bool isNativeAspect =
-            (std::abs(currentAspect - 2.35f) < 0.05f) || (std::abs(currentAspect - (16.0f / 9.0f)) < 0.03f);
-        if (std::abs(currentAspect - targetAspect) > 0.01f && !isNativeAspect) {
-            log_write<kLog>(
-                L"[live] AspectRatioFitter {:p} aspect changed by game to {:.4f}, removing override.\n", fitter,
-                currentAspect
-            );
-            return false;
-        }
-        return true;
-    });
-}
+// -------------------- Apply / Restore & Subscription --------------------
 
 void Restore() {
     origFitterAspect.Restore(
@@ -136,4 +90,53 @@ void Restore() {
     origFitterAspect.Clear();
 }
 
-} // namespace Layout::Live
+void Apply() {
+    if (!LifecycleState::IsLiveActive()) return;
+    if (Config::LiveExpandMode == Render::LiveExpandMode::Native) {
+        Restore();
+        return;
+    }
+    const float targetAspect = Render::GetCurrentLiveTargetAspect();
+    if (targetAspect <= 1.0f) return;
+
+    std::unordered_set<void*> activeFitters;
+    for (void* fitter : unity::FindAllObjects(&_clsAspectFitter)) {
+        if (!IsComponentActiveAndEnabled(fitter)) continue;
+        activeFitters.insert(fitter);
+
+        const float currentAspect = _fnGetAspectRatio(fitter, nullptr);
+        if (IsNativeLiveAspect(currentAspect) || origFitterAspect.Contains(fitter)) {
+            if (std::abs(currentAspect - targetAspect) <= 0.01f) continue;
+            origFitterAspect.SaveIfMissing(fitter, currentAspect);
+            _fnSetAspectRatio(fitter, targetAspect, nullptr);
+            log_write<kLog>(
+                L"[live] Widescreen AspectRatioFitter {:p} aspect {:.4f}->{:.4f}\n", fitter, currentAspect, targetAspect
+            );
+        }
+    }
+
+    origFitterAspect.Prune([&](void* fitter, float&) -> bool {
+        if (!activeFitters.contains(fitter)) return false;
+        const float currentAspect = _fnGetAspectRatio(fitter, nullptr);
+        if (std::abs(currentAspect - targetAspect) > 0.01f && !IsNativeLiveAspect(currentAspect)) {
+            log_write<kLog>(
+                L"[live] AspectRatioFitter {:p} aspect changed by game to {:.4f}, removing override.\n", fitter,
+                currentAspect
+            );
+            return false;
+        }
+        return true;
+    });
+}
+
+AutoInit _subLiveLayout{[] {
+    Render::LiveLayoutSync.subscribe([](Render::LiveSyncAction action) {
+        if (action == Render::LiveSyncAction::Apply) {
+            Apply();
+        } else {
+            Restore();
+        }
+    });
+}};
+
+} // namespace

@@ -271,7 +271,7 @@ std::wstring ConfigView::FormatNumberItem(const SettingDefinition& item) const {
         return buf;
     }
     wchar_t buf[32]{};
-    const int dp = (item.step < 0.25f) ? 2 : 1;
+    const int dp = (item.step <= 0.25f) ? 2 : 1;
     std::swprintf(buf, 32, dp == 2 ? L"%.2f" : L"%.1f", item.floatVal);
     return buf;
 }
@@ -280,8 +280,11 @@ void ConfigView::SetItems(const std::vector<SettingDefinition>& items) {
     BlurAllNumberEdits(false);
     CloseDropdown();
     CloseSectionMenu();
+    SetMenuOpen(false);
+    modal_.visible = false;
     scrollAnimActive_ = false;
     flashSectionIdx_ = -1;
+    sectionHintActive_ = false;
     items_ = items;
     runtimes_.resize(items_.size());
     for (size_t i = 0; i < items_.size(); ++i) {
@@ -320,6 +323,12 @@ void ConfigView::SetLightMode(bool lightMode) {
 
 void ConfigView::TriggerToast(const std::wstring& message) {
     toast_.Trigger(message);
+    RequestRender();
+}
+
+void ConfigView::TriggerSectionHint() {
+    sectionHintActive_ = true;
+    sectionHintStart_ = std::chrono::steady_clock::now();
     RequestRender();
 }
 
@@ -666,6 +675,43 @@ bool ConfigView::Render(ID2D1DeviceContext* dc, D2D1_SIZE_F) {
         }
     }
 
+    float sectionHintAlpha = 0.0f;
+    if (sectionHintActive_) {
+        constexpr float kHintDelayMs = 180.0f;
+        constexpr float kPulse1Ms = 750.0f;
+        constexpr float kPulse2Ms = 1000.0f;
+        constexpr float kHintDurationMs = kPulse1Ms + kPulse2Ms;
+        const float elapsed = D2dUI::ElapsedMs(sectionHintStart_, now);
+        if (elapsed >= kHintDelayMs + kHintDurationMs) {
+            sectionHintActive_ = false;
+        } else {
+            if (elapsed > kHintDelayMs) {
+                const float t = elapsed - kHintDelayMs;
+                if (t < kPulse1Ms) {
+                    constexpr float kRise1Ms = 240.0f;
+                    if (t < kRise1Ms) {
+                        sectionHintAlpha = std::sin((t / kRise1Ms) * (std::numbers::pi_v<float> * 0.5f));
+                    } else {
+                        const float d = (t - kRise1Ms) / (kPulse1Ms - kRise1Ms);
+                        const float c = 0.5f * (1.0f + std::cos(d * std::numbers::pi_v<float>));
+                        sectionHintAlpha = 0.18f + 0.82f * c;
+                    }
+                } else {
+                    const float t2 = t - kPulse1Ms;
+                    constexpr float kRise2Ms = 260.0f;
+                    if (t2 < kRise2Ms) {
+                        const float r = std::sin((t2 / kRise2Ms) * (std::numbers::pi_v<float> * 0.5f));
+                        sectionHintAlpha = 0.18f + 0.82f * r;
+                    } else {
+                        const float d = (t2 - kRise2Ms) / (kPulse2Ms - kRise2Ms);
+                        sectionHintAlpha = 1.0f - D2dUI::EaseOutCubic(d);
+                    }
+                }
+            }
+            anyAnim = true;
+        }
+    }
+
     for (auto& rt : runtimes_) {
         rt.boolSpring.Step(dt);
         rt.gripSpring.Step(dt);
@@ -780,6 +826,7 @@ bool ConfigView::Render(ID2D1DeviceContext* dc, D2D1_SIZE_F) {
                 const bool secHov = (hoverId_ == ControlId::SectionHeader && hoverIndex_ == secIdx);
                 const bool secOpen = (openSectionIdx_ == secIdx);
                 const float secFlash = (flashSectionIdx_ == secIdx) ? activeFlashAlpha : 0.0f;
+                const float secHint = (secFlash > 0.01f || secOpen) ? 0.0f : sectionHintAlpha;
                 const D2D1_RECT_F hdrR{
                     lay.sectionHeaderRect.left,
                     scrollViewportRect_.top + lay.sectionHeaderRect.top - scrollY_,
@@ -791,18 +838,24 @@ bool ConfigView::Render(ID2D1DeviceContext* dc, D2D1_SIZE_F) {
                     dc->FillRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br);
                     br->SetColor(D2dUI::HexColor(0xF78E1E, secFlash));
                     dc->DrawRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br, 1.0f);
-                } else if (secHov || secOpen) {
-                    br->SetColor(D2dUI::HexColor(0xF78E1E, 0.12f));
-                    dc->FillRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br);
-                    br->SetColor(D2dUI::HexColor(0xF78E1E, 0.40f));
-                    dc->DrawRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br, 1.0f);
+                } else {
+                    const float fillAlpha = std::max((secHov || secOpen) ? 0.12f : 0.0f, 0.26f * secHint);
+                    const float strokeAlpha = std::max((secHov || secOpen) ? 0.40f : 0.0f, 0.85f * secHint);
+                    if (fillAlpha > 0.005f) {
+                        br->SetColor(D2dUI::HexColor(0xF78E1E, fillAlpha));
+                        dc->FillRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br);
+                        br->SetColor(D2dUI::HexColor(0xF78E1E, strokeAlpha));
+                        dc->DrawRoundedRectangle(D2D1::RoundedRect(hdrR, 7.0f, 7.0f), br, 1.0f + 0.3f * secHint);
+                    }
                 }
 
                 br->SetColor(pal.primary);
                 dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(innerL, sy + 3.0f, innerL + 6.0f, sy + 19.0f), 2.0f, 2.0f), br);
 
                 const std::wstring& secTitle = str.sectionTitles[static_cast<size_t>(item.section)];
-                br->SetColor((secHov || secOpen) ? pal.primary : pal.textMain);
+                br->SetColor((secHov || secOpen)
+                    ? pal.primary
+                    : D2dUI::LerpColor(pal.textMain, pal.primary, secHint * 0.65f));
                 dc->DrawText(
                     secTitle.c_str(),
                     static_cast<UINT32>(secTitle.size()),
@@ -827,10 +880,18 @@ bool ConfigView::Render(ID2D1DeviceContext* dc, D2D1_SIZE_F) {
 
                 const float iconCx = hdrR.right - 14.0f;
                 const float iconCy = sy + 11.0f;
-                br->SetColor((secHov || secOpen) ? pal.primary : D2D1::ColorF(pal.textMuted.r, pal.textMuted.g, pal.textMuted.b, 0.78f));
-                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy - 3.5f), D2D1::Point2F(iconCx + 5.0f, iconCy - 3.5f), br, 1.6f, roundStroke_.Get());
-                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy), D2D1::Point2F(iconCx + 2.5f, iconCy), br, 1.6f, roundStroke_.Get());
-                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy + 3.5f), D2D1::Point2F(iconCx + 5.0f, iconCy + 3.5f), br, 1.6f, roundStroke_.Get());
+                if (secHint > 0.01f) {
+                    br->SetColor(D2dUI::HexColor(0xF78E1E, 0.22f * secHint));
+                    dc->FillRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(iconCx - 8.5f, iconCy - 7.5f, iconCx + 8.5f, iconCy + 7.5f), 4.0f, 4.0f),
+                        br);
+                }
+                const D2D1_COLOR_F mutedIcon = D2D1::ColorF(pal.textMuted.r, pal.textMuted.g, pal.textMuted.b, 0.78f);
+                br->SetColor((secHov || secOpen) ? pal.primary : D2dUI::LerpColor(mutedIcon, pal.primary, secHint));
+                const float barStroke = 1.6f + 0.3f * secHint;
+                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy - 3.5f), D2D1::Point2F(iconCx + 5.0f, iconCy - 3.5f), br, barStroke, roundStroke_.Get());
+                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy), D2D1::Point2F(iconCx + 2.5f, iconCy), br, barStroke, roundStroke_.Get());
+                dc->DrawLine(D2D1::Point2F(iconCx - 5.0f, iconCy + 3.5f), D2D1::Point2F(iconCx + 5.0f, iconCy + 3.5f), br, barStroke, roundStroke_.Get());
             }
 
             const float rowTopScreen = scrollViewportRect_.top + lay.rowTopY - scrollY_;
@@ -1390,6 +1451,7 @@ void ConfigView::OpenSectionMenu(int sectionIdx) {
         return;
     }
     openSectionIdx_ = sectionIdx;
+    sectionHintActive_ = false;
     menuOpen_ = false;
     openDropdownIdx_ = -1;
     RebuildHitZones();
@@ -1412,6 +1474,7 @@ void ConfigView::ScrollToSection(int sectionIdx) {
     scrollAnimToY_ = targetY;
     scrollAnimStart_ = std::chrono::steady_clock::now();
     scrollAnimActive_ = std::abs(scrollAnimToY_ - scrollAnimFromY_) >= 0.5f;
+    sectionHintActive_ = false;
     flashSectionIdx_ = sectionIdx;
     flashSectionStart_ = scrollAnimStart_;
     RequestRender();

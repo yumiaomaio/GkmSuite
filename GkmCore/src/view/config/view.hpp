@@ -29,6 +29,7 @@ public:
     void SetLocale(Locale locale);
     void SetLightMode(bool lightMode);
     void TriggerToast(const std::wstring& message);
+    void TriggerSectionHint();
     void SetRequestRenderCallback(std::function<void()> fn) { requestRender_ = std::move(fn); }
     void SetLayoutChangedCallback(std::function<void()> fn) { onLayoutChanged_ = std::move(fn); }
 
@@ -175,6 +176,9 @@ private:
 
     int flashSectionIdx_ = -1;
     std::chrono::steady_clock::time_point flashSectionStart_{};
+
+    bool sectionHintActive_ = false;
+    std::chrono::steady_clock::time_point sectionHintStart_{};
 
     int activeScrubIdx_ = -1;
 

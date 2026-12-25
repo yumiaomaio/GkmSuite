@@ -76,8 +76,7 @@ bool IsLandscape() {
 
 bool IsTipsSheet(void* sheetCommon) {
     if (!unity::GetNativePtr(sheetCommon)) return false;
-    void* gameObject = unity::GetGameObject(sheetCommon);
-    return unity::GetName(gameObject).contains(L"TutorialTips");
+    return unity::GetComponent(unity::GetGameObject(sheetCommon), &_clsTipsSheet) != nullptr;
 }
 
 // Target _sheetRoot rather than the sheet transform so the full-screen background isn't scaled.

@@ -50,7 +50,7 @@ void RegisterVoidInit(VoidInitFn fn);
 
 [[nodiscard]] bool Initialize();
 unsigned int PreallocateNear(void* target, unsigned int blockCount);
-[[nodiscard]] int InstallNative(NativeHookPhase phase);
+[[nodiscard]] int InstallNative(NativeHookPhase phase, const char* onlyName = nullptr);
 [[nodiscard]] int InstallDeferred();
 
 } // namespace Hooks

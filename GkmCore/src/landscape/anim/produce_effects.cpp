@@ -183,6 +183,7 @@ void ApplyMemGenBackgroundLayout(void* component, bool includeGradient) {
         );
     }
 
+    // Keep default 1.0 scale here: host MemoryCreate/MemoryInherit canvases use 1080x1920 Expand, not 1920x1080.
     void* decoPattern = unity::FindDescendant(rootTransform, {L"bg_pattern", L"AdvLoadingDecoPattern"});
     LandscapeAnim::ExtendAdvLoadingDecoPattern(decoPattern, adaptLandscape);
 }

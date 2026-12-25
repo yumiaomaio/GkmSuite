@@ -733,7 +733,7 @@ AutoInit _initLiveRecordInput{[] {
         Render::VLSRP::ClearTemporaryTargetShortEdge();
     });
 
-    Render::LiveRenderTargetChanged.subscribe([] { MarkLookStateDirty(); });
+    Render::VLSRP::RenderTargetChanged.subscribe([] { MarkLookStateDirty(); });
     Live::Sweat::Changed.subscribe([](Live::Sweat::Mode) { MarkLookStateDirty(); });
 
     if (const char* const adapterLuid = GetGameAdapterLuid()) {

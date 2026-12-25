@@ -25,6 +25,15 @@ inline il2cpp::AutoMethod<RectGetVector2Injected_t> rectGetAnchoredPosInjected{
 inline il2cpp::AutoMethod<RectSetVector2_t> rectSetAnchoredPos{
     &classes::RectTransform, "set_anchoredPosition", {"UnityEngine.Vector2"}
 };
+inline il2cpp::AutoMethod<RectSetVector2_t> rectSetAnchorMin{
+    &classes::RectTransform, "set_anchorMin", {"UnityEngine.Vector2"}
+};
+inline il2cpp::AutoMethod<RectSetVector2_t> rectSetAnchorMax{
+    &classes::RectTransform, "set_anchorMax", {"UnityEngine.Vector2"}
+};
+inline il2cpp::AutoMethod<RectSetVector2_t> rectSetPivot{
+    &classes::RectTransform, "set_pivot", {"UnityEngine.Vector2"}
+};
 
 } // namespace detail
 
@@ -61,6 +70,24 @@ inline Vector2 GetAnchoredPosition(void* rectTransform) {
 inline void SetAnchoredPosition(void* rectTransform, Vector2 value) {
     if (GetNativePtr(rectTransform)) {
         detail::rectSetAnchoredPos(rectTransform, value, nullptr);
+    }
+}
+
+inline void SetAnchorMin(void* rectTransform, Vector2 value) {
+    if (GetNativePtr(rectTransform)) {
+        detail::rectSetAnchorMin(rectTransform, value, nullptr);
+    }
+}
+
+inline void SetAnchorMax(void* rectTransform, Vector2 value) {
+    if (GetNativePtr(rectTransform)) {
+        detail::rectSetAnchorMax(rectTransform, value, nullptr);
+    }
+}
+
+inline void SetPivot(void* rectTransform, Vector2 value) {
+    if (GetNativePtr(rectTransform)) {
+        detail::rectSetPivot(rectTransform, value, nullptr);
     }
 }
 

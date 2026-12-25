@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -25,6 +26,7 @@ constexpr bool kDbgEnabled = GKMHOOK_DBG != 0;
 constexpr bool kVerboseLog = GKMHOOK_VERBOSE_LOG != 0;
 
 inline void* logFile = nullptr;
+inline std::atomic<bool> logFileActive{false};
 inline std::mutex logMutex;
 
 inline std::wstring FormatLogFileTimestamp(const FILETIME& ft) {
@@ -37,11 +39,15 @@ inline std::wstring FormatLogFileTimestamp(const FILETIME& ft) {
                        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 
-inline void RotateExistingLog(const std::filesystem::path& baseDir, size_t maxRotatedLogs) {
-    const std::filesystem::path logDef(LOG_FILENAME);
+inline void RotateExistingLog(
+    const std::filesystem::path& baseDir,
+    size_t maxRotatedLogs,
+    std::wstring_view logFilename = LOG_FILENAME
+) {
+    const std::filesystem::path logDef(logFilename);
     const std::wstring stem = logDef.stem().wstring();
     const std::wstring ext = logDef.extension().wstring();
-    const auto logPath = baseDir / LOG_FILENAME;
+    const auto logPath = baseDir / logFilename;
 
     WIN32_FILE_ATTRIBUTE_DATA attr{};
     if (GetFileAttributesExW(logPath.c_str(), GetFileExInfoStandard, &attr) &&
@@ -101,6 +107,21 @@ inline void log_init(bool fileEnabled, size_t maxRotatedLogs = kMaxRotatedLogs) 
         auto logPath = baseDir / LOG_FILENAME;
         logFile = CreateFileW(logPath.c_str(), GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (logFile == INVALID_HANDLE_VALUE) {
+            logFile = nullptr;
+        }
+        logFileActive.store(logFile != nullptr, std::memory_order_release);
+    }
+}
+
+inline bool log_file_enabled() noexcept {
+    return logFileActive.load(std::memory_order_acquire);
+}
+
+inline void log_flush() {
+    std::scoped_lock lock(logMutex);
+    if (logFile) {
+        FlushFileBuffers(logFile);
     }
 }
 
@@ -111,25 +132,30 @@ inline void log_shutdown() {
         CloseHandle(logFile);
         logFile = nullptr;
     }
+    logFileActive.store(false, std::memory_order_release);
 }
 
-inline void WriteLogLine(std::string_view line) {
+inline void WriteTimestampedLine(void* fileHandle, std::string_view line) {
+    if (!fileHandle) return;
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
         line.remove_suffix(1);
     }
 
-    std::scoped_lock lock(logMutex);
-    if (!logFile) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
     char ts[32];
     snprintf(ts, sizeof(ts), "[%02u:%02u:%02u.%03u] ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
     DWORD w;
-    WriteFile(logFile, ts, static_cast<DWORD>(strlen(ts)), &w, nullptr);
+    WriteFile(fileHandle, ts, static_cast<DWORD>(strlen(ts)), &w, nullptr);
     if (!line.empty()) {
-        WriteFile(logFile, line.data(), static_cast<DWORD>(line.size()), &w, nullptr);
+        WriteFile(fileHandle, line.data(), static_cast<DWORD>(line.size()), &w, nullptr);
     }
-    WriteFile(logFile, "\r\n", 2, &w, nullptr);
+    WriteFile(fileHandle, "\r\n", 2, &w, nullptr);
+}
+
+inline void WriteLogLine(std::string_view line) {
+    std::scoped_lock lock(logMutex);
+    WriteTimestampedLine(logFile, line);
 }
 
 template <bool Enabled = true, typename... Args>

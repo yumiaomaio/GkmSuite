@@ -292,6 +292,7 @@ void ConfigWindow_Open() {
             return;
         }
         configView->SetItems(items);
+        configView->TriggerSectionHint();
         SyncHitRectsOnUIThread();
         configWindow->Show();
     });

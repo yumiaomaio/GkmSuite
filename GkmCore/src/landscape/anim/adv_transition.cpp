@@ -12,18 +12,15 @@
  * - Resource-Tracked Dark Props: Tracks `mdl_env_cmn-parts_city-black-00` instances at `AddProp`,
  *   reads incoming `TransformData.scale` read-only (never mutating shared clip or `DefaultTransform`
  *   data), and multiplies both local X and Z by `scaleFactor` on `_transform` to cover arbitrary Y rotations.
- * - Live Hot-Switching: Refreshes active transitions and tracked dark props on `AdvExpandChanged`,
- *   `OrientChanged`, and `ConfigChanged`.
+ * - Live Hot-Switching: Refreshes active transitions and tracked dark props via Render::AdvLayoutSync.
  */
 
-#include "core/hook_engine.hpp"
 #include "core/hook_registry.hpp"
 #include "core/util/log.hpp"
 #include "il2cpp/types.hpp"
 #include "il2cpp/unity/object.hpp"
 #include "il2cpp/unity/transform.hpp"
 #include "landscape/anim/anim_utils.hpp"
-#include "landscape/layout/adv.hpp"
 #include "render/coordinator.hpp"
 #include "state/lifecycle_state.hpp"
 #include "state/state_core.hpp"
@@ -130,16 +127,12 @@ void ApplyTransitionLayout(void* playerData, float scaleFactor) {
     void* rootTransform = unity::GetGameObjectTransform(gameObject);
     if (!rootTransform) return;
 
-    // Blinds transitions (change_p / event_change / change_l): stretch only Images along X,
-    // keeping root and center idleImages untouched and Y at 1.0 so top/bottom strips stay in view.
     if (void* images = unity::FindChild(rootTransform, L"Images");
         images && (unity::FindChild(rootTransform, L"idleImages") || unity::FindChild(rootTransform, L"IdleImages"))) {
         LandscapeAnim::SetScaleIfChanged(images, Vector3{scaleFactor, 1.0f, 1.0f}, L"ADV/Transition/Images");
         return;
     }
 
-    // Clock transitions (time_p / event_time): keep TransitionTimeClock at 1:1 while expanding
-    // peripheral mask/outline/side layers.
     if (void* rootNode = unity::FindChild(rootTransform, L"Root");
         rootNode && unity::FindChild(rootNode, L"TransitionTimeClock")) {
         LandscapeAnim::SetScaleIfChanged(
@@ -226,7 +219,6 @@ void Prop_SetLayout_TD_Hook(void* self, void* data, const MethodInfo* method) {
     auto it = trackedDarkProps.find(self);
     if (it == trackedDarkProps.end() || !data) return;
 
-    // Read incoming TransformData.scale read-only so shared clip/DefaultTransform assets stay intact.
     const Vector3 nativeScale = _offTransformScale.Read<Vector3>(data);
     it->second.nativeScale = nativeScale;
     it->second.hasLayout = true;
@@ -261,18 +253,14 @@ void RefreshActiveTransitionsAndProps() {
 }
 
 AutoInit _subAdvTransitionLifecycle{[] {
-    LifecycleState::SceneChanged.subscribe([](bool, bool isAdv) {
-        if (!isAdv) {
+    Render::AdvLayoutSync.subscribe([](Render::AdvSyncAction) {
+        if (!LifecycleState::IsAdvActive()) {
             trackedTransitionPlayers.clear();
             trackedDarkProps.clear();
-        } else {
-            RefreshActiveTransitionsAndProps();
+            return;
         }
+        RefreshActiveTransitionsAndProps();
     });
-    Layout::Adv::Scene2DChanged.subscribe([] { RefreshActiveTransitionsAndProps(); });
-    Render::AdvExpandChanged.subscribe([](bool) { RefreshActiveTransitionsAndProps(); });
-    State::OrientChanged.subscribe([](State::Orient, State::Orient) { RefreshActiveTransitionsAndProps(); });
-    HookEngine::ConfigChanged.subscribe([] { RefreshActiveTransitionsAndProps(); });
 }};
 
 } // namespace

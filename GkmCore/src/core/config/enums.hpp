@@ -81,6 +81,12 @@ enum class PlatformSpoof : int {
     Android  = 2,
 };
 
+enum class DmmShortcutMode : int {
+    Disabled = 0,
+    GameDir  = 1,
+    Desktop  = 2,
+};
+
 enum class VSyncMode : int {
     GameDefault = 0,
     Off         = 1, // vSyncCount = 0
@@ -121,6 +127,7 @@ template <> inline constexpr int EnumMax<Enums::UIAccentTheme>            = stat
 template <> inline constexpr int EnumMax<Enums::LiveHudStyle>             = static_cast<int>(Enums::LiveHudStyle::Capsule);
 template <> inline constexpr int EnumMax<Enums::HtmlCopy>                 = static_cast<int>(Enums::HtmlCopy::CopyAndAudibleToast);
 template <> inline constexpr int EnumMax<Enums::PlatformSpoof>            = static_cast<int>(Enums::PlatformSpoof::Android);
+template <> inline constexpr int EnumMax<Enums::DmmShortcutMode>          = static_cast<int>(Enums::DmmShortcutMode::Desktop);
 template <> inline constexpr int EnumMax<Enums::VSyncMode>                = static_cast<int>(Enums::VSyncMode::HalfVBlank);
 template <> inline constexpr int EnumMax<Enums::CrowdQualityOverride>     = static_cast<int>(Enums::CrowdQualityOverride::Full3DMax);
 template <> inline constexpr int EnumMax<Enums::SsrQualityOverride>       = static_cast<int>(Enums::SsrQualityOverride::Ultra);

@@ -16,6 +16,9 @@ using ObjectGetName_t = void* (*)(void* self, const MethodInfo* method);
 using ObjectGetInstanceId_t = int32_t (*)(void* self, const MethodInfo* method);
 using ObjectSetName_t = void (*)(void* obj, il2cpp::String* value, const MethodInfo* method);
 using ObjectInstantiate_t = void* (*)(void* original, const MethodInfo* method);
+using GameObjectCtorName_t = void (*)(void* self, il2cpp::String* name, const MethodInfo* method);
+using GameObjectAddComponent_t = void* (*)(void* self, void* typeObj, const MethodInfo* method);
+using GameObjectGetComponent_t = void* (*)(void* self, void* typeObj, const MethodInfo* method);
 using FindObjectsOfType_t = void* (*)(void* typeObj, const MethodInfo* method);
 using FindObjectsOfTypeAll_t = void* (*)(void* typeObj, bool includeInactive, const MethodInfo* method);
 using FindFirstObjectByType_t = void* (*)(void* typeObj, int findObjectsInactive, const MethodInfo* method);
@@ -27,6 +30,15 @@ inline il2cpp::AutoMethod<ObjectGetInstanceId_t> objectGetInstanceId{&classes::O
 inline il2cpp::AutoMethod<ObjectSetName_t> objectSetName{&classes::Object, "set_name", {"System.String"}};
 inline il2cpp::AutoMethod<ObjectInstantiate_t> objectInstantiate{
     &classes::Object, "Instantiate", {"UnityEngine.Object"}
+};
+inline il2cpp::AutoMethod<GameObjectCtorName_t> gameObjectCtorName{
+    &classes::GameObject, ".ctor", {"System.String"}
+};
+inline il2cpp::AutoMethod<GameObjectAddComponent_t> gameObjectAddComponent{
+    &classes::GameObject, "AddComponent", {"System.Type"}
+};
+inline il2cpp::AutoMethod<GameObjectGetComponent_t> gameObjectGetComponent{
+    &classes::GameObject, "GetComponent", {"System.Type"}
 };
 inline il2cpp::AutoMethod<FindObjectsOfType_t> findObjectsOfType{
     &classes::Object, "FindObjectsOfType", {"System.Type"}
@@ -92,6 +104,29 @@ inline void SetName(void* obj, const char* nameUtf8) {
 
 inline void* Instantiate(void* original) {
     return original ? detail::objectInstantiate(original, nullptr) : nullptr;
+}
+
+inline void* CreateGameObject(const char* nameUtf8) {
+    if (!classes::GameObject.klass) return nullptr;
+    void* go = il2cpp::NewObject(classes::GameObject.klass);
+    if (!go) return nullptr;
+    detail::gameObjectCtorName(go, il2cpp::NewString(nameUtf8 ? nameUtf8 : ""), nullptr);
+    return go;
+}
+
+inline void* AddComponent(void* gameObject, const il2cpp::AutoClass* cls) {
+    if (!gameObject || !cls || !cls->klass) return nullptr;
+    void* typeObj = il2cpp::GetTypeObject(cls->klass);
+    if (!typeObj) return nullptr;
+    return detail::gameObjectAddComponent(gameObject, typeObj, nullptr);
+}
+
+template <typename ComponentT = void>
+ComponentT* GetComponent(void* gameObject, const il2cpp::AutoClass* cls) {
+    if (!gameObject || !cls || !cls->klass) return nullptr;
+    void* typeObj = il2cpp::GetTypeObject(cls->klass);
+    if (!typeObj) return nullptr;
+    return static_cast<ComponentT*>(detail::gameObjectGetComponent(gameObject, typeObj, nullptr));
 }
 
 inline void SetGameObjectActive(void* gameObject, bool active) {

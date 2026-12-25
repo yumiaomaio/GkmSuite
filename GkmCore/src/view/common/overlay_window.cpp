@@ -300,7 +300,10 @@ void DCompHudWindow::Show() {
 
     if (!hasCustomPosition_) {
         Reanchor(true);
+    } else {
+        EnsureVisibleOnScreen();
     }
+    SyncDpi(true);
 
     Render();
 
@@ -327,9 +330,9 @@ void DCompHudWindow::Hide() {
         HWND gameHwnd = (host_ && IsWindow(host_)) ? host_ : GetHWnd();
         if ((fg == hwnd_ || (fg && IsChild(hwnd_, fg))) && gameHwnd && IsWindow(gameHwnd)) {
             SetForegroundWindow(gameHwnd);
-            SetFocus(gameHwnd);
         }
     }
+    selfDeactivating_ = false;
     if (animWaitTimer_ && animTimerActive_) {
         CancelWaitableTimer(animWaitTimer_);
     }
@@ -396,7 +399,11 @@ void DCompHudWindow::SetAnchor(AnchorMode mode, int primaryOffsetDip, int second
 }
 
 void DCompHudWindow::Reanchor(bool force) {
-    if (!hwnd_ || (hasCustomPosition_ && !force)) return;
+    if (!hwnd_) return;
+    if (hasCustomPosition_ && !force) {
+        EnsureVisibleOnScreen();
+        return;
+    }
     if (force) {
         hasCustomPosition_ = false;
     }
@@ -436,6 +443,20 @@ void DCompHudWindow::Reanchor(bool force) {
         const int topInsetPx = MulDiv(topInsetDip_, static_cast<int>(dpi_), 96);
         x = std::max(stage.left, stage.left + stageW - widthPx_ - rightOffsetPx);
         y = std::max(stage.top + topInsetPx, stage.top + (stageH - heightPx_) / 2);
+    }
+
+    const RectPx content = ContentBoundsPx();
+    const int contentW = content.right - content.left;
+    const int contentH = content.bottom - content.top;
+    RECT contentRect{x + content.left, y + content.top, x + content.right, y + content.bottom};
+    if (HMONITOR nearest = MonitorFromRect(&contentRect, MONITOR_DEFAULTTONEAREST)) {
+        const RECT bounds = ResolveMonitorClampRect(nearest);
+        const int maxContentX = std::max(static_cast<int>(bounds.left), static_cast<int>(bounds.right) - contentW);
+        const int maxContentY = std::max(static_cast<int>(bounds.top), static_cast<int>(bounds.bottom) - contentH);
+        const int clampedContentX = std::clamp(static_cast<int>(contentRect.left), static_cast<int>(bounds.left), maxContentX);
+        const int clampedContentY = std::clamp(static_cast<int>(contentRect.top), static_cast<int>(bounds.top), maxContentY);
+        x = clampedContentX - content.left;
+        y = clampedContentY - content.top;
     }
 
     SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -483,12 +504,14 @@ void DCompHudWindow::EndDrag() {
     if (GetCapture() == hwnd_) {
         ReleaseCapture();
     }
+    EnsureVisibleOnScreen();
     UpdateClickThroughAtCursor();
 }
 
 void DCompHudWindow::SetTemporaryActivatable(bool enable) {
     if (!hwnd_) return;
     if (enable) {
+        selfDeactivating_ = false;
         tempActivatable_ = true;
         LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
         if (exStyle & WS_EX_NOACTIVATE) {
@@ -508,8 +531,12 @@ void DCompHudWindow::SetTemporaryActivatable(bool enable) {
     const HWND fg = GetForegroundWindow();
     HWND gameHwnd = (host_ && IsWindow(host_)) ? host_ : GetHWnd();
     if ((fg == hwnd_ || (fg && IsChild(hwnd_, fg))) && gameHwnd && IsWindow(gameHwnd)) {
-        SetForegroundWindow(gameHwnd);
-        SetFocus(gameHwnd);
+        // Ignore the ensuing WM_ACTIVATE(WA_INACTIVE) so an in-progress click that blurred
+        // an inline editor does not cancel pressedId_ before WM_LBUTTONUP arrives.
+        selfDeactivating_ = true;
+        if (!SetForegroundWindow(gameHwnd)) {
+            selfDeactivating_ = false;
+        }
     }
 }
 
@@ -523,6 +550,125 @@ void DCompHudWindow::RebuildHitRectsPx() {
         if (right > left && bottom > top) {
             hitRectsPx_.push_back({left, top, right, bottom});
         }
+    }
+}
+
+DCompHudWindow::RectPx DCompHudWindow::ContentBoundsPx() const {
+    if (hitRectsPx_.empty()) {
+        return {0, 0, widthPx_, heightPx_};
+    }
+    RectPx bounds = hitRectsPx_.front();
+    for (size_t i = 1; i < hitRectsPx_.size(); ++i) {
+        bounds.left = std::min(bounds.left, hitRectsPx_[i].left);
+        bounds.top = std::min(bounds.top, hitRectsPx_[i].top);
+        bounds.right = std::max(bounds.right, hitRectsPx_[i].right);
+        bounds.bottom = std::max(bounds.bottom, hitRectsPx_[i].bottom);
+    }
+    return bounds;
+}
+
+RECT DCompHudWindow::ResolveMonitorClampRect(HMONITOR mon) const {
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!mon || !GetMonitorInfoW(mon, &mi)) {
+        return {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    }
+
+    // Use full monitor bounds only when the host covers the entire monitor (borderless fullscreen hides the taskbar);
+    // otherwise clamp to rcWork so windowed overlays stay clear of the taskbar.
+    HWND target = (host_ && IsWindow(host_)) ? host_ : GetHWnd();
+    if (target && IsWindow(target)) {
+        RECT client{};
+        POINT origin{0, 0};
+        if (GetClientRect(target, &client) && ClientToScreen(target, &origin)) {
+            const RECT hostRect{
+                origin.x, origin.y,
+                origin.x + (client.right - client.left),
+                origin.y + (client.bottom - client.top)};
+            if (hostRect.left <= mi.rcMonitor.left && hostRect.top <= mi.rcMonitor.top &&
+                hostRect.right >= mi.rcMonitor.right && hostRect.bottom >= mi.rcMonitor.bottom) {
+                return mi.rcMonitor;
+            }
+        }
+    }
+    return mi.rcWork;
+}
+
+bool DCompHudWindow::ApplyDpi(UINT nextDpi, bool reanchor) {
+    if (nextDpi == 0 || nextDpi == dpi_) return false;
+    dpi_ = nextDpi;
+    widthPx_ = std::max(1, MulDiv(widthDip_, static_cast<int>(dpi_), 96));
+    heightPx_ = std::max(1, MulDiv(heightDip_, static_cast<int>(dpi_), 96));
+    if (hwnd_) {
+        SetWindowPos(hwnd_, nullptr, 0, 0, widthPx_, heightPx_, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    EnsureSurface();
+    RebuildHitRectsPx();
+    if (reanchor) {
+        if (!hasCustomPosition_) {
+            Reanchor(true);
+        } else {
+            EnsureVisibleOnScreen();
+        }
+    }
+    UpdateClickThroughAtCursor();
+    return true;
+}
+
+bool DCompHudWindow::SyncDpi(bool reanchor) {
+    if (!hwnd_) return false;
+    return ApplyDpi(GetDpiForWindow(hwnd_), reanchor);
+}
+
+void DCompHudWindow::EnsureVisibleOnScreen() {
+    if (!hwnd_) return;
+
+    RECT winRect{};
+    if (!GetWindowRect(hwnd_, &winRect)) return;
+
+    // Evaluate visibility against actual interactive/visible bounds rather than the full transparent canvas
+    // (e.g. LiveBar reserves ~330 DIP of transparent flyout headroom above the visible bottom bar).
+    const RectPx content = ContentBoundsPx();
+    const int contentW = content.right - content.left;
+    const int contentH = content.bottom - content.top;
+    RECT contentRect{
+        winRect.left + content.left,
+        winRect.top + content.top,
+        winRect.left + content.right,
+        winRect.top + content.bottom};
+
+    HMONITOR mon = MonitorFromRect(&contentRect, MONITOR_DEFAULTTONEAREST);
+    if (!mon) {
+        hasCustomPosition_ = false;
+        Reanchor(true);
+        return;
+    }
+
+    const RECT bounds = ResolveMonitorClampRect(mon);
+    RECT overlap{};
+    const bool hasOverlap = IntersectRect(&overlap, &contentRect, &bounds) != FALSE;
+    const int overlapW = hasOverlap ? (overlap.right - overlap.left) : 0;
+    const int overlapH = hasOverlap ? (overlap.bottom - overlap.top) : 0;
+    const int minVisibleW = std::min(contentW, DipToPx(100.0f, dpi_));
+    const int minVisibleH = std::min(contentH, DipToPx(64.0f, dpi_));
+    const int maxTopOverhang = DipToPx(18.0f, dpi_);
+    const bool topReachable =
+        (contentRect.top >= bounds.top - maxTopOverhang) && (contentRect.top <= bounds.bottom - minVisibleH);
+
+    if (overlapW >= minVisibleW && overlapH >= minVisibleH && topReachable) {
+        return;
+    }
+
+    const int maxContentX = std::max(static_cast<int>(bounds.left), static_cast<int>(bounds.right) - contentW);
+    const int maxContentY = std::max(static_cast<int>(bounds.top), static_cast<int>(bounds.bottom) - contentH);
+    const int clampedContentX =
+        std::clamp(static_cast<int>(contentRect.left), static_cast<int>(bounds.left), maxContentX);
+    const int clampedContentY =
+        std::clamp(static_cast<int>(contentRect.top), static_cast<int>(bounds.top), maxContentY);
+    const int x = clampedContentX - content.left;
+    const int y = clampedContentY - content.top;
+    if (x != winRect.left || y != winRect.top) {
+        SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -730,6 +876,10 @@ LRESULT DCompHudWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
     case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE) {
+            if (selfDeactivating_) {
+                selfDeactivating_ = false;
+                return 0;
+            }
             if (tempActivatable_) {
                 tempActivatable_ = false;
                 LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -740,6 +890,8 @@ LRESULT DCompHudWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (onDeactivated_) {
                 onDeactivated_();
             }
+        } else {
+            selfDeactivating_ = false;
         }
         return 0;
 
@@ -751,18 +903,7 @@ LRESULT DCompHudWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         return 0;
 
     case WM_DPICHANGED: {
-        const UINT nextDpi = HIWORD(wParam);
-        if (nextDpi > 0) {
-            dpi_ = nextDpi;
-            widthPx_ = std::max(1, MulDiv(widthDip_, static_cast<int>(dpi_), 96));
-            heightPx_ = std::max(1, MulDiv(heightDip_, static_cast<int>(dpi_), 96));
-            SetWindowPos(hwnd, nullptr, 0, 0, widthPx_, heightPx_, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            EnsureSurface();
-            RebuildHitRectsPx();
-            if (!hasCustomPosition_) {
-                Reanchor(true);
-            }
-            UpdateClickThroughAtCursor();
+        if (ApplyDpi(HIWORD(wParam), true)) {
             RequestRender();
         }
         return 0;
@@ -828,11 +969,15 @@ LRESULT DCompHudWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
     case WM_CAPTURECHANGED:
         if (reinterpret_cast<HWND>(lParam) != hwnd) {
+            const bool wasDragging = isDragging_;
             isDragging_ = false;
             hasPendingDragPos_ = false;
             if (dragFlushTimerActive_) {
                 KillTimer(hwnd, kDragFlushTimerId);
                 dragFlushTimerActive_ = false;
+            }
+            if (wasDragging) {
+                EnsureVisibleOnScreen();
             }
             if (inputFn_) {
                 inputFn_(hwnd, msg, wParam, lParam, {0.0f, 0.0f});

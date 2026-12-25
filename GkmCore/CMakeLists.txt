@@ -58,6 +58,8 @@ set(HOOK_SOURCES
     src/core/bootstrap.cpp
     src/core/hook_installer.cpp
     src/core/hook_engine.cpp
+    src/core/plugin/plugin_manager.cpp
+    src/core/plugin/plugin_updater.cpp
     src/core/util/startup_probe.cpp
     src/core/util/version.cpp
     # IL2CPP
@@ -68,6 +70,7 @@ set(HOOK_SOURCES
     src/state/lifecycle_state.cpp
     src/state/lifecycle_events.cpp
     src/state/scene_events.cpp
+    src/state/adv_scene_probe.cpp
     # Config
     src/core/config/base.cpp
     src/view/config/view.cpp
@@ -83,9 +86,10 @@ set(HOOK_SOURCES
     src/landscape/window/controller.cpp
     src/landscape/window/hooks.cpp
     src/landscape/window/snapshot.cpp
-    src/landscape/layout/coordinator.cpp
-    src/landscape/layout/adv.cpp
+    src/landscape/layout/adv_vertical.cpp
+    src/landscape/layout/adv_horizontal.cpp
     src/landscape/layout/live.cpp
+    src/landscape/anim/anim_utils.cpp
     src/landscape/anim/adv_transition.cpp
     src/landscape/anim/produce_effects.cpp
     src/landscape/anim/common_loading.cpp
@@ -118,6 +122,8 @@ set(HOOK_SOURCES
     src/view/camera/host.cpp
     src/view/footer/view.cpp
     src/view/footer/host.cpp
+    src/view/plugin_panel/view.cpp
+    src/view/plugin_panel/host.cpp
     src/view/dialog/dcomp_overlay.cpp
     src/view/dialog/prompt_dialog.cpp
     src/view/dialog/notify_dialog.cpp
@@ -126,7 +132,10 @@ set(HOOK_SOURCES
     src/patches/gc_guard.cpp
     src/patches/html_dump.cpp
     src/patches/dmm_bypass.cpp
+    src/patches/dmm_shortcut.cpp
     src/patches/d3d12_compute_compat.cpp
+    src/patches/swing_physics_fix.cpp
+    src/patches/cloth_null_guard.cpp
     src/patches/safe_area.cpp
 )
 
@@ -142,6 +151,71 @@ if (GKMHOOK_ENABLE_RECORDER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/packages/rec
         src/features/live_record/ipc_server.cpp       # Named-pipe control API for the standalone CLI/TUI
         src/features/live_record/time_lock.cpp        # captureDelta time lock
         src/features/live_record/hdr_target.cpp       # Post-UberPost double-buffered HDR video target
+    )
+endif()
+
+# Proxy DLL sources (auto-generated when missing; run target `update_dll_proxies` to refresh)
+set(DLL_PROXY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/core/dllproxy")
+set(DLL_PROXY_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dll_proxy.py")
+if(DEFINED ENV{SystemRoot} AND NOT "$ENV{SystemRoot}" STREQUAL "")
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/System32" DLL_PROXY_SYSTEM32)
+else()
+    set(DLL_PROXY_SYSTEM32 "C:/Windows/System32")
+endif()
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+
+set(DLL_PROXY_SPECS
+    "version.dll|proxy.cpp|version.asm|version.def"
+    "winmm.dll|proxy_winmm.cpp|winmm.asm|winmm.def"
+)
+set(DLL_PROXY_UPDATE_COMMANDS)
+
+foreach(_spec IN LISTS DLL_PROXY_SPECS)
+    string(REPLACE "|" ";" _parts "${_spec}")
+    list(GET _parts 0 _dll_name)
+    list(GET _parts 1 _cpp_name)
+    list(GET _parts 2 _asm_name)
+    list(GET _parts 3 _def_name)
+
+    set(_proxy_args
+        "${DLL_PROXY_SCRIPT}"
+        "${DLL_PROXY_SYSTEM32}/${_dll_name}"
+        --out-dir "${DLL_PROXY_DIR}"
+        --cpp "${_cpp_name}"
+        --asm "${_asm_name}"
+        --def "${_def_name}"
+    )
+
+    if(NOT EXISTS "${DLL_PROXY_DIR}/${_cpp_name}" OR
+       NOT EXISTS "${DLL_PROXY_DIR}/${_asm_name}" OR
+       NOT EXISTS "${DLL_PROXY_DIR}/${_def_name}")
+        if(NOT Python3_Interpreter_FOUND)
+            message(FATAL_ERROR "Missing DLL proxy files for ${_dll_name} and Python3 was not found to generate them.")
+        endif()
+        if(NOT EXISTS "${DLL_PROXY_SCRIPT}")
+            message(FATAL_ERROR "Missing DLL proxy files for ${_dll_name} and generator script not found: ${DLL_PROXY_SCRIPT}")
+        endif()
+        message(STATUS "Generating missing DLL proxy files for ${_dll_name}...")
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" ${_proxy_args}
+            RESULT_VARIABLE _proxy_rc
+        )
+        if(NOT _proxy_rc EQUAL 0)
+            message(FATAL_ERROR "Failed to generate DLL proxy files for ${_dll_name} (exit ${_proxy_rc}).")
+        endif()
+    endif()
+
+    if(Python3_Interpreter_FOUND AND EXISTS "${DLL_PROXY_SCRIPT}")
+        list(APPEND DLL_PROXY_UPDATE_COMMANDS COMMAND "${Python3_EXECUTABLE}" ${_proxy_args})
+    endif()
+endforeach()
+
+if(DLL_PROXY_UPDATE_COMMANDS)
+    add_custom_target(update_dll_proxies
+        ${DLL_PROXY_UPDATE_COMMANDS}
+        COMMENT "Regenerating DLL proxy sources from ${DLL_PROXY_SYSTEM32}"
+        VERBATIM
     )
 endif()
 
@@ -161,11 +235,24 @@ set(WINMM_PROXY_SOURCES
 
 # Include dirs
 set(INCLUDE_DIRS
+    include
     src
     deps/minhook/include
+    deps/miniz
     deps/nlohmann/include
     deps
 )
+
+# Third-party miniz (MIT) for safe plugin package extraction
+add_library(gkm_miniz STATIC
+    deps/miniz/miniz.c
+)
+target_include_directories(gkm_miniz PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/deps/miniz"
+)
+if(MSVC)
+    target_compile_options(gkm_miniz PRIVATE /W0)
+endif()
 
 enable_testing()
 option(GKMHOOK_BUILD_TESTS "Build standalone C++ tests and harnesses" ON)
@@ -197,6 +284,7 @@ target_compile_definitions(hook_core PUBLIC
 )
 
 set(HOOK_LIBS
+    gkm_miniz
     Ole32.lib
     Imm32.lib
     windowscodecs.lib
@@ -208,6 +296,7 @@ set(HOOK_LIBS
     dcomp.lib
     dxgi.lib
     avrt.lib
+    Bcrypt.lib
     Winhttp.lib
 )
 

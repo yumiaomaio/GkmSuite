@@ -15,5 +15,6 @@ inline constexpr const char* kVersionUtf8 = GKMHOOK_STR(GKMHOOK_VERSION);
 inline constexpr const wchar_t* kVersionWide = L"" GKMHOOK_STR(GKMHOOK_VERSION);
 
 void ScheduleUpdateCheck();
+void Shutdown(bool isProcessTerminate);
 
 } // namespace Version

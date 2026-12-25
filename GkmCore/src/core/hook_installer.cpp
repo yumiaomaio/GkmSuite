@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstdint>
 #include <format>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -255,12 +256,13 @@ bool Initialize() {
     return true;
 }
 
-int InstallNative(NativeHookPhase phase) {
+int InstallNative(NativeHookPhase phase, const char* onlyName) {
     int failures = 0;
     int queued = 0;
 
     for (const detail::NativeHookSpec& entry : NativeQueue()) {
         if (entry.phase != phase) continue;
+        if (onlyName && (!entry.name || std::string_view(entry.name) != onlyName)) continue;
         const char* label = entry.name ? entry.name : "(null)";
         void* const target = entry.target ? entry.target : (entry.resolve ? entry.resolve() : nullptr);
         if (!target) {
@@ -287,17 +289,8 @@ int InstallNative(NativeHookPhase phase) {
 int InstallDeferred() {
     int failures = 0;
 
-    for (const InitEntry& entry : InitQueue()) {
-        if (const auto* voidFn = std::get_if<VoidInitFn>(&entry)) {
-            (*voidFn)();
-            continue;
-        }
-        if (const InitResult r = std::get<InitFn>(entry)(); !r) {
-            ++failures;
-            log_write<true>("[hook] init failed: {}\n", r.error().empty() ? "(no detail)" : r.error());
-        }
-    }
-
+    // Queue core resolved hooks before InitQueue() so core hooks always claim
+    // installedTargets ahead of external plugins bootstrapped in AutoInit.
     int icallCount = 0;
     int methodCount = 0;
     for (const detail::ResolvedHookSpec& entry : ResolvedQueue()) {
@@ -320,6 +313,17 @@ int InstallDeferred() {
         if (const auto res = TryQueueHook(target, entry.detour, entry.originalOut, label);
             !res && res.error().kind == HookErrorKind::MinHookFailed) {
             ++failures;
+        }
+    }
+
+    for (const InitEntry& entry : InitQueue()) {
+        if (const auto* voidFn = std::get_if<VoidInitFn>(&entry)) {
+            (*voidFn)();
+            continue;
+        }
+        if (const InitResult r = std::get<InitFn>(entry)(); !r) {
+            ++failures;
+            log_write<true>("[hook] init failed: {}\n", r.error().empty() ? "(no detail)" : r.error());
         }
     }
 

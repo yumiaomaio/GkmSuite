@@ -66,6 +66,16 @@ struct Text {
         ? L"config.json 包含无效内容，已使用默认值。请删除该文件后按 Ctrl+F12 保存以重新生成"
         : L"config.json contains invalid entries; defaults are used. Delete the "
           L"file, then press Ctrl+F12 and save to regenerate it";
+    inline static const std::wstring_view NoticeTitleUpdateAvailable =
+        IsChinese() ? L"发现新版本" : L"Update available";
+    inline static const std::wstring_view UpdateDownload =
+        IsChinese() ? L"前往下载" : L"Download";
+    inline static const std::wstring_view UpdateLater =
+        IsChinese() ? L"暂不" : L"Later";
+    inline static const std::wstring_view NoticeTitleRemote =
+        IsChinese() ? L"通知" : L"Notice";
+    inline static const std::wstring_view NoticeViewDetails =
+        IsChinese() ? L"查看详情" : L"View details";
 };
 
 } // namespace Lang

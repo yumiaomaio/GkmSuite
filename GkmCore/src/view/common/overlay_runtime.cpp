@@ -123,7 +123,8 @@ LRESULT CALLBACK DispatchWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     case WM_TIMER: {
         const auto it = uiTimers.find(static_cast<UINT_PTR>(wParam));
         if (it != uiTimers.end() && it->second) {
-            it->second();
+            auto cb = it->second;
+            cb();
             return 0;
         }
         break;
@@ -267,8 +268,7 @@ void ShutdownRuntime(bool isProcessTerminate) {
 
     if (isProcessTerminate) {
         std::vector<std::function<void()>> termHooks;
-        {
-            std::scoped_lock lock(hookMutex);
+        if (std::unique_lock lock(hookMutex, std::try_to_lock); lock.owns_lock()) {
             termHooks.swap(processTerminateHooks);
         }
         for (auto& fn : termHooks) {
@@ -358,6 +358,14 @@ bool EnsureStarted() {
 
 bool IsShuttingDown() {
     return shuttingDown.load(std::memory_order_acquire);
+}
+
+bool HandleGameWindowMessage(UINT message, WPARAM wParam, LPARAM lParam) {
+    return GameWindowMessageFilter(message, wParam, lParam);
+}
+
+void Shutdown(bool isProcessTerminate) {
+    ShutdownRuntime(isProcessTerminate);
 }
 
 void PostTask(std::function<void()> task) {
