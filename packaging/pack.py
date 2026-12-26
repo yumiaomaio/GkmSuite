@@ -14,6 +14,7 @@ standalone interactive `interactive-guide.html` and the rendered `使用说明.h
    - `_GkmSuite/▓▒░COVENANT░▒▓.md`
    - `_GkmSuite/version.dll.bak`
    - `_GkmSuite/libultrahdr/uhdr.dll`
+   - `_GkmSuite/plugins/README.md`
    - `_GkmSuite/skills/hdr-photo-skill/{SKILL.md,USER_GUIDE.md,uhdr_cli.py}`
 
 2. `GkmSuite-<version>-ffmpeg.7z` (full package, LZMA2 `.7z` with FFmpeg 9.1, vgmstream-cli & AI skills)
@@ -258,16 +259,21 @@ def populate_base_stage(
     guide_html: Path | None,
     doc_html: Path | None,
     covenant_file: Path | None,
+    plugins_readme: Path | None,
 ) -> None:
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     data_dir = stage_dir / "_GkmSuite"
     uhdr_dir = data_dir / "libultrahdr"
     uhdr_dir.mkdir(parents=True, exist_ok=True)
+    plugins_dir = data_dir / "plugins"
+    plugins_dir.mkdir(parents=True, exist_ok=True)
 
     shutil.copy2(winmm_dll, stage_dir / "winmm.dll")
     shutil.copy2(version_dll, data_dir / alt_name)
     shutil.copy2(uhdr_dll, uhdr_dir / "uhdr.dll")
+    if plugins_readme is not None:
+        shutil.copy2(plugins_readme, plugins_dir / "README.md")
     if guide_file is not None:
         shutil.copy2(guide_file, data_dir / guide_file.name)
     if guide_html is not None:
@@ -375,6 +381,9 @@ def main() -> int:
     covenant_file = repo_root / "▓▒░COVENANT░▒▓.md"
     if not covenant_file.is_file():
         raise FileNotFoundError(f"Covenant file not found: {covenant_file}")
+    plugins_readme = packaging_dir / "plugins_README.md"
+    if not plugins_readme.is_file():
+        raise FileNotFoundError(f"Plugins README not found: {plugins_readme}")
 
     if not args.skip_build:
         build_binaries(core_dir, args.build_dir.resolve(), args.version)
@@ -391,7 +400,7 @@ def main() -> int:
     lite_stage = out_dir / lite_name
     lite_zip = out_dir / f"{lite_name}.zip"
 
-    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html, doc_html, covenant_file)
+    populate_base_stage(lite_stage, winmm_dll, version_dll, uhdr_dll, alt_name, guide_file, guide_html, doc_html, covenant_file, plugins_readme)
     if not args.no_skill:
         hdr_photo_skill_src = core_dir / "packages" / "Skills" / "hdr-photo-skill"
         hdr_photo_skill_dest = lite_stage / "_GkmSuite" / "skills" / HDR_PHOTO_SKILL_DIR_NAME

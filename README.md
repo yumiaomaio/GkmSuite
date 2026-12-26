@@ -6,16 +6,17 @@
 
 前往 [Releases](https://github.com/yumiaomaio/GkmSuite/releases) 按需下载对应压缩包，**将内容整个解压到游戏根目录**（即 `gakumas.exe` 所在目录，包含 `winmm.dll` 与 `_GkmSuite/` 文件夹）即可直接运行：
 
-- **标准版（`GkmSuite-<version>.zip`）**：含核心插件、交互式指南 `guide.html` 与 `Ultra HDR` 编码库。
+- **标准版（`GkmSuite-<version>.zip`）**：含核心插件、交互式指南 `interactive-guide.html` 与 `Ultra HDR` 编码库。
 - **完整录制版（`GkmSuite-<version>-ffmpeg.7z`）**：在标准版基础上额外内置 FFmpeg 9.1 运行时/CLI、`vgmstream-cli` 与 Live 录制指引。
 
 > [!TIP]
-> 解压后可直接用浏览器打开 `_GkmSuite/guide.html` 查看交互式 3D 使用与快捷键指南；完整配置说明与常见问题请查阅：[用户使用指南 (USER_GUIDE.md)](doc/USER_GUIDE.md)（文档与 FAQ 可能会在仓库内独立更新，不一定每次伴随新 Release，请以 GitHub 在线版为准）。
+> 解压后可直接用浏览器打开 `_GkmSuite/interactive-guide.html` 查看交互式 3D 使用与快捷键指南；完整配置说明与常见问题请查阅：[用户使用指南 (USER_GUIDE.md)](doc/USER_GUIDE.md)（文档与 FAQ 可能会在仓库内独立更新，不一定每次伴随新 Release，请以 GitHub 在线版为准）。
 
 ## 仓库结构
 
-- `GkmCore/`：核心工程源码（C++23 / CMake）
-- `doc/`：不随包发布的在线参考文档
+- `GkmCore/`：核心工程源码（C++23 / CMake，含通用插件宿主 C ABI v1 头文件 `include/gkm_plugin/abi.h`）
+- `doc/`：在线参考文档（`USER_GUIDE.md` 随包打包）
+- `notice.json`：远程启动公告配置
 - `packaging/`：Release 打包脚本与 `_GkmSuite/` 运行时目录打包工程（详见 [packaging/README.md](packaging/README.md)）
 - `▓▒░COVENANT░▒▓.md`：使用约定与免责声明（详见 [▓▒░COVENANT░▒▓.md](▓▒░COVENANT░▒▓.md)）
 

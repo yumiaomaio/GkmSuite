@@ -9,12 +9,14 @@
    winmm.dll
    _GkmSuite/
    ├── USER_GUIDE.md
-   ├── guide.html               # 交互式 3D 使用与操控指南（来自 GuideWeb/dist-guide/interactive-guide.html）
+   ├── interactive-guide.html   # 交互式 3D 使用与操控指南（来自 GuideWeb/dist-guide/interactive-guide.html）
    ├── 使用说明.html             # USER_GUIDE.md 的排版版，浏览器直接阅读（来自 GuideWeb/dist-doc/）
    ├── ▓▒░COVENANT░▒▓.md
    ├── version.dll.bak          # 备选代理 DLL（若 winmm.dll 冲突可移至游戏根目录改回 version.dll）
    ├── libultrahdr/
    │   └── uhdr.dll             # Ultra HDR JPEG 编码库
+   ├── plugins/
+   │   └── README.md            # 外部插件目录与放置说明（Ctrl + F11）
    └── skills/
        └── hdr-photo-skill/     # HDR 原片抓拍与 Ultra HDR 探测/缩放指南及 AI Skill（SKILL.md / USER_GUIDE.md / uhdr_cli.py）
    ```
@@ -30,6 +32,8 @@
    ├── version.dll.bak
    ├── libultrahdr/
    │   └── uhdr.dll
+   ├── plugins/
+   │   └── README.md
    ├── skills/
    │   ├── recorder-skill/      # 面向 AI Agent 的录制 Skill（SKILL.md / references/ / scripts/）
    │   └── hdr-photo-skill/     # HDR 原片抓拍与 Ultra HDR 探测/缩放指南及 AI Skill
